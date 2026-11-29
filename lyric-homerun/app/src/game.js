@@ -7,11 +7,11 @@ import { SONGS, dataUrl } from "./songs.js";
 import { DemoSource } from "./demo.js";
 import { TextAliveSource } from "./textalive.js";
 import { generatePitches, DIFFS } from "./chart.js";
-import { carry, fence, FOUL_DEG } from "./carry.js";
+import { carry, fence, wipeProject, wipeFlight, WIPE_T } from "./carry.js";
 import { WIN, judge, isHomerun, direction, pickPitch, tally } from "./judge.js";
 import { Sfx } from "./sfx.js";
 
-export const BUILD = 6;
+export const BUILD = 7;
 
 const qs = new URLSearchParams(location.search);
 const IS_DEMO = qs.has("demo");
@@ -135,7 +135,14 @@ function onSongReady(song) {
   G.song = song;
   G.songReady = true;
   buildChart();
-  $("songCredit").textContent = ` 楽曲: ${song.title} / ${song.artist}`;
+  // クレジット: 曲名・制作者名と楽曲 URL(開発者規約。URL は文字のまま見せ、リンクにもする)
+  const credit = $("songCredit");
+  credit.textContent = ` 楽曲: ${song.title} / ${song.artist}`;
+  if (song.url) {
+    const a = document.createElement("a");
+    a.href = song.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = song.url;
+    credit.append(" (", a, ")");
+  }
   if (source.managed) {
     // ホスト(TextAlive)が再生を握る。再生位置に追従するだけ
     G.mode = "playing";
@@ -287,13 +294,53 @@ function update(pos) {
 
 // ---------------------------------------------------------------- 描画(仮の絵)
 const BG = { x: 0, y: 0, w: 0, h: 0 }; // 背景画像を置いた範囲(観客などを、絵に合わせて置くため)
+/** 背景の絵の芝の色(左下の隅、いちばん多い色)。横長の左右のべた塗りに使う。 */
+let GRASS = null;
+function grassColor(im) {
+  if (GRASS && GRASS.im === im) return GRASS.c;
+  let c = "#D6E89A";
+  try {
+    const k = document.createElement("canvas");
+    k.width = 24; k.height = 24;
+    const g = k.getContext("2d");
+    g.drawImage(im, 0, im.height * 0.9, im.width * 0.1, im.height * 0.1, 0, 0, 24, 24);
+    const d = g.getImageData(0, 0, 24, 24).data, n = {};
+    for (let i = 0; i < d.length; i += 4) { const key = `${d[i]},${d[i + 1]},${d[i + 2]}`; n[key] = (n[key] || 0) + 1; }
+    c = `rgb(${Object.entries(n).sort((a, b) => b[1] - a[1])[0][0]})`;
+  } catch (e) { /* 読み取れない環境では既定の芝の色 */ }
+  GRASS = { im, c };
+  return c;
+}
+
 function drawBackground(pos) {
   BG.x = 0; BG.y = 0; BG.w = W; BG.h = H;
   if (ART.background) {
     const im = ART.background;
-    const k = Math.max(W / im.width, H / im.height);
-    BG.x = (W - im.width * k) / 2; BG.y = (H - im.height * k) / 2; BG.w = im.width * k; BG.h = im.height * k;
+    // 画面の高さに合わせ、柱の中央に置く(上下は切らない。マウンド 40%・ホーム 70% を保つ)。
+    // 横長で左右が余るときは、左右を反転した同じ絵でつなぐ(設計 §2)
+    const k = H / im.height;
+    BG.w = im.width * k; BG.h = H; BG.x = fx(0.5) - BG.w / 2; BG.y = 0;
     cx.drawImage(im, BG.x, BG.y, BG.w, BG.h);
+    // 左右に写すのはスタンド(上 25%)だけ。下は芝のべた塗り(内野を写すと野球場が3つ並んで見える)
+    const STAND = 0.25;
+    if (BG.x > 0 || BG.x + BG.w < W) {
+      cx.fillStyle = grassColor(im);
+      if (BG.x > 0) cx.fillRect(0, H * STAND, BG.x + 1, H);
+      if (BG.x + BG.w < W) cx.fillRect(BG.x + BG.w - 1, H * STAND, W, H);
+    }
+    for (let n = 1; BG.x - (n - 1) * BG.w > 0 || BG.x + n * BG.w < W; n++) {
+      for (const side of [-1, 1]) {
+        const x0 = BG.x + side * n * BG.w;
+        if (x0 + BG.w < 0 || x0 > W) continue;
+        cx.save();
+        if (n % 2) { // 奇数枚目は左右反転
+          cx.translate(x0 + BG.w, 0);
+          cx.scale(-1, 1);
+          cx.drawImage(im, 0, 0, im.width, im.height * STAND, 0, 0, BG.w, BG.h * STAND);
+        } else cx.drawImage(im, 0, 0, im.width, im.height * STAND, x0, 0, BG.w, BG.h * STAND);
+        cx.restore();
+      }
+    }
     return;
   }
   const sky = cx.createLinearGradient(0, 0, 0, H * 0.36);
@@ -363,7 +410,8 @@ function drawBackground(pos) {
 function drawBeat(pos) {
   const b = beatAt(pos);
   if (b.idx < 0) return;
-  const x = fx(0.5) + FW * 0.2, y = H * (PLATE_V + 0.005);
+  // 拍の輪は当たる点の右・同じ高さ(入力帯の外)。設計 §2
+  const x = fx(0.5) + FW * 0.2, y = contactPoint().y;
   cx.strokeStyle = `rgba(255,255,255,${0.75 * (1 - b.phase)})`;
   cx.lineWidth = 3 * S;
   cx.beginPath();
@@ -375,154 +423,275 @@ function drawBeat(pos) {
   cx.fill();
 }
 
-function drawPitcher(pos) {
-  const x = fx(0.5), y = H * MOUND_V, h = H * PITCHER_H;
-  // 次に投げる球までの時間から、振りかぶりを決める
-  let wind = 0;
+// ---------------------------------------------------------------- 打者・投手・当たる点の形
+// 描画と、検証の口(?debug=1 の window.__LH.api)の両方がこの関数を使う(テストプレイのケースが描画と同じ値を測れるように)。
+const BATTER_X = 0.3; // 打者の位置(柱の中央から左へ、柱幅の比)。ネギが当たる点まで届く距離にする(設計 §3)
+
+/** 打者の足元(x, y)・身長 h・画像の幅 w・手元(ネギの付け根)hx, hy。ひねる前の構えの形。 */
+function batterGeom() {
+  const x = fx(0.5) - FW * BATTER_X, y = H * (PLATE_V + 0.065), h = H * BATTER_H;
+  let w = h * 0.7, hx = x + h * 0.2, hy = y - h * 0.5;
+  if (ART.batter) {
+    w = (h * ART.batter.width) / ART.batter.height;
+    if (ART.hand) {
+      hx = x - w / 2 + w * ART.hand[0];
+      hy = y - h + h * ART.hand[1];
+    }
+  }
+  return { x, y, h, w, hx, hy };
+}
+
+/** 当たる点: ボールがホームの上・打者の腰の高さ(身長の 45%)に届く所(設計 §2b §3)。 */
+function contactPoint() {
+  return { x: fx(0.5), y: H * PLATE_V - H * BATTER_H * 0.45, r: 19 * S };
+}
+
+/** 押してから ms の、体のひねり。rot = 足元を支点に前へ倒れる角度(度)、sx = 横の縮み(腰と胸を回す)、dx = 体重移動(柱幅の比)。ms < 0 は構え。 */
+function batterPose(ms) {
+  let k = 0;
+  if (ms >= 0 && ms < 40) k = (ms / 40) * 0.5;
+  else if (ms >= 40 && ms < 200) k = 0.5 + 0.5 * ((ms - 40) / 160);
+  else if (ms >= 200 && ms < 320) k = 1;
+  else if (ms >= 320 && ms < 520) k = 1 - (ms - 320) / 200;
+  return { rot: 5 * k, sx: 1 - 0.08 * k, dx: 0.025 * k };
+}
+
+/** 打者の絵の点を、ひねった後の画面の点にする。 */
+function poseXform(g, bp) {
+  const r = (bp.rot * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r), ox = g.x + bp.dx * FW;
+  return (px, py) => {
+    const x0 = (px - g.x) * bp.sx, y0 = py - g.y;
+    return [ox + x0 * c - y0 * s, g.y + x0 * s + y0 * c];
+  };
+}
+
+/**
+ * 押してから ms のネギ。手元 (hx, hy)・角度 a(画面の右が 0、下向きが正)・画面での長さ len。
+ * 構え: 後ろの肩の上で左上を指す。0ms: 当たりの手前(右下から来る)。40ms: 当たる点を通る。
+ * 40〜200ms: 同じ向きに回り続けて前の肩の上へ巻きつく(奥へ向くので短く見える)。地面は指さない。320〜520ms: 構えに戻る。
+ */
+function negiPose(ms) {
+  const g = batterGeom(), c = contactPoint();
+  const [hx, hy] = poseXform(g, batterPose(ms))(g.hx, g.hy);
+  const aC = Math.atan2(c.y - hy, c.x - hx);
+  const L = clamp(Math.hypot(c.x - hx, c.y - hy) / 0.62, g.h * 0.4, g.h * 0.8); // 当たる点がネギの葉(先から 4 割)に来る長さ
+  const REST = aC - 1.95, START = aC + 0.5, WRAP = aC - 2.6;
+  let a = REST, len = L;
+  if (ms >= 0 && ms < 40) a = lerp(START, aC, ms / 40);
+  else if (ms >= 40 && ms < 200) {
+    const t = 1 - (1 - (ms - 40) / 160) ** 2;
+    a = lerp(aC, WRAP, t);
+    len = L * lerp(1, 0.62, t);
+  } else if (ms >= 200 && ms < 320) {
+    a = WRAP;
+    len = L * 0.62;
+  } else if (ms >= 320 && ms < 520) {
+    const t = (ms - 320) / 200;
+    a = lerp(WRAP, REST, t);
+    len = L * lerp(0.62, 1, t);
+  }
+  return { hx, hy, a, len, L, aC, START };
+}
+
+/** 投手の動き。rot = 足元を支点にした角度(度。負 = 後ろへ反る、正 = 前へ倒れ込む)、lift = 伸び上がり(px)。設計 §4 */
+function pitcherPose(pos) {
+  let rot = 0, lift = 0;
   if (G.chart) {
     for (const p of G.chart.pitches) {
-      const rel = p.t - G.chart.flight;
-      if (rel < pos - 200) continue;
-      if (rel > pos + 500) break;
-      wind = pos < rel ? 1 - (rel - pos) / 500 : 1 - (pos - rel) / 200;
+      const d = pos - (p.t - G.chart.flight); // 放してからの時刻
+      if (d > 400) continue;
+      if (d < -500) break;
+      if (d < -350) rot = -6 * ((d + 500) / 150);
+      else if (d < 0) rot = -6;
+      else if (d < 80) rot = lerp(-6, 8, d / 80);
+      else if (d < 150) rot = 8;
+      else rot = lerp(8, 0, (d - 150) / 250);
+      lift = d < 0 ? 3 * S * clamp((d + 500) / 150, 0, 1) : 0;
       break;
     }
   }
+  return { rot, lift };
+}
+
+/** いちばん新しい「pos 以前に振った」記録から何 ms たったか。振っていなければ -1(構え)。 */
+function swingMs(pos) {
+  let last = -1e9;
+  for (let k = G.swings.length - 1; k >= 0; k--) {
+    if (G.swings[k] <= pos) {
+      last = G.swings[k];
+      break;
+    }
+  }
+  const d = pos - last;
+  return d >= 0 && d <= 520 ? d : -1;
+}
+
+function drawPitcher(pos) {
+  const x = fx(0.5), y = H * MOUND_V, h = H * PITCHER_H;
+  const pp = pitcherPose(pos);
   if (ART.pitcher) {
-    const im = ART.pitcher, k = h / im.height;
-    cx.drawImage(im, x - im.width * k / 2, y - h - wind * 4 * S, im.width * k, h);
+    const im = ART.pitcher, w = (im.width * h) / im.height;
+    cx.save();
+    cx.translate(x, y);
+    cx.rotate((pp.rot * Math.PI) / 180);
+    cx.drawImage(im, -w / 2, -h - pp.lift, w, h);
+    cx.restore();
     return;
   }
-  // 仮の投手(ミク以外。だれにするかは未定)
-  cx.fillStyle = "rgba(0,0,0,.15)";
-  cx.beginPath();
-  cx.ellipse(x, y, h * 0.3, h * 0.07, 0, 0, 7);
-  cx.fill();
+  // 仮の投手(画像が無いとき)
+  cx.save();
+  cx.translate(x, y);
+  cx.rotate((pp.rot * Math.PI) / 180);
   cx.fillStyle = "#F4E3C1";
   cx.strokeStyle = "#7A5A3A";
   cx.lineWidth = 2 * S;
   cx.beginPath();
-  cx.ellipse(x, y - h * 0.32, h * 0.24, h * 0.3, 0, 0, 7);
+  cx.ellipse(0, -h * 0.32, h * 0.24, h * 0.3, 0, 0, 7);
   cx.fill();
   cx.stroke();
   cx.beginPath();
-  cx.arc(x, y - h * 0.76, h * 0.22, 0, 7);
+  cx.arc(0, -h * 0.76, h * 0.22, 0, 7);
   cx.fill();
   cx.stroke();
-  cx.fillStyle = "#E0563B";
-  cx.beginPath();
-  cx.arc(x, y - h * 0.82, h * 0.22, Math.PI, 0);
-  cx.fill();
-  // 腕
-  cx.strokeStyle = "#7A5A3A";
-  cx.lineWidth = 4 * S;
-  cx.lineCap = "round";
-  cx.beginPath();
-  cx.moveTo(x + h * 0.2, y - h * 0.45);
-  cx.lineTo(x + h * (0.38 - 0.1 * wind), y - h * (0.3 + 0.75 * wind));
-  cx.stroke();
-  cx.fillStyle = "#7A5A3A";
-  cx.font = font(9 * S, 700);
-  cx.textAlign = "center";
-  cx.fillText("投手(仮)", x, y + 12 * S);
-}
-
-/** ネギの角度。押した瞬間に当たりの位置(0)へ行き、振り切りは後から付ける。 */
-function negiAngle(pos) {
-  const REST = -2.0;
-  const last = G.swings.length ? G.swings[G.swings.length - 1] : -1e9;
-  const d = pos - last;
-  if (d < 0 || d > 520) return REST;
-  if (d < 40) return lerp(-0.5, 0, d / 40);
-  if (d < 200) return lerp(0, 1.25, (d - 40) / 160);
-  if (d < 320) return 1.25;
-  return lerp(1.25, REST, (d - 320) / 200);
+  cx.restore();
 }
 
 function drawBatter(pos) {
-  const x = fx(0.5) - FW * 0.19, y = H * (PLATE_V + 0.065), h = H * BATTER_H;
+  const g = batterGeom();
+  const ms = swingMs(pos);
   const b = beatAt(pos);
-  const bob = Math.sin(b.phase * Math.PI) * 2 * S;
-  const a = negiAngle(pos);
-  const swingK = clamp((a + 2.0) / 3.25, 0, 1); // 0=構え … 1=振り切り
-  let hx = x + h * 0.2, hy = y - h * 0.5 - bob; // 手元(ネギの付け根)
-  cx.fillStyle = "rgba(0,0,0,.15)";
-  cx.beginPath();
-  cx.ellipse(x, y, h * 0.28, h * 0.05, 0, 0, 7);
-  cx.fill();
+  const bob = ms < 0 ? Math.sin(b.phase * Math.PI) * 2 * S : 0;
+  const bp = batterPose(ms);
+  const on = (k) => !(G.hide && G.hide.has(k));
+  if (on("shadow")) {
+    cx.fillStyle = "rgba(0,0,0,.15)";
+    cx.beginPath();
+    cx.ellipse(g.x + bp.dx * FW, g.y, g.h * 0.3, g.h * 0.05, 0, 0, 7);
+    cx.fill();
+  }
+  // 体(足元を支点に前へ倒し、横に縮めて、腰と胸を回したように見せる)
+  cx.save();
+  cx.translate(g.x + bp.dx * FW, g.y);
+  cx.rotate((bp.rot * Math.PI) / 180);
+  cx.scale(bp.sx, 1);
   if (ART.batter) {
-    const im = ART.batter, k = h / im.height;
-    cx.drawImage(im, x - im.width * k / 2, y - h - bob, im.width * k, h);
-    if (ART.hand) { // 絵の拳から、ネギを出す
-      hx = x - im.width * k / 2 + im.width * k * ART.hand[0];
-      hy = y - h - bob + h * ART.hand[1];
-    }
+    cx.drawImage(ART.batter, -g.w / 2, -g.h - bob, g.w, g.h);
   } else {
-    // 仮のミク(斜め後ろ姿)。ツインテールは振りに遅れてついてくる
-    const sway = Math.sin(pos / 420) * 0.08 - swingK * 0.9 + (swingK > 0.99 ? 0 : 0);
-    cx.lineCap = "round";
-    for (const side of [-1, 1]) {
-      const tx = x + side * h * 0.2, ty = y - h * 0.8 - bob;
-      cx.strokeStyle = "#1E8F86";
-      cx.lineWidth = h * 0.13;
-      cx.beginPath();
-      cx.moveTo(tx, ty);
-      cx.quadraticCurveTo(tx + side * h * 0.12 + sway * h * 0.2, ty + h * 0.3, tx + side * h * 0.05 + sway * h * 0.5, ty + h * 0.62);
-      cx.stroke();
-      cx.strokeStyle = "#33BDB2";
-      cx.lineWidth = h * 0.09;
-      cx.stroke();
-    }
-    cx.fillStyle = "#4A5560"; // 体
+    cx.fillStyle = "#4A5560";
     cx.beginPath();
-    cx.ellipse(x, y - h * 0.42 - bob, h * 0.13, h * 0.2, 0, 0, 7);
+    cx.ellipse(0, -g.h * 0.42 - bob, g.h * 0.13, g.h * 0.2, 0, 0, 7);
     cx.fill();
-    cx.fillStyle = "#2B3138"; // スカート
+    cx.fillStyle = "#33BDB2";
     cx.beginPath();
-    cx.moveTo(x - h * 0.17, y - h * 0.2 - bob);
-    cx.lineTo(x + h * 0.17, y - h * 0.2 - bob);
-    cx.lineTo(x + h * 0.12, y - h * 0.33 - bob);
-    cx.lineTo(x - h * 0.12, y - h * 0.33 - bob);
+    cx.arc(0, -g.h * 0.8 - bob, g.h * 0.17, 0, 7);
     cx.fill();
-    cx.strokeStyle = "#2B3138"; // 脚
-    cx.lineWidth = h * 0.05;
-    for (const side of [-1, 1]) {
-      cx.beginPath();
-      cx.moveTo(x + side * h * 0.07, y - h * 0.2 - bob);
-      cx.lineTo(x + side * h * 0.09, y - h * 0.02);
-      cx.stroke();
-    }
-    cx.fillStyle = "#33BDB2"; // 後頭部
+  }
+  cx.restore();
+  const n = negiPose(ms);
+  const hx = n.hx, hy = n.hy - bob;
+  // 残像: 振っている 0〜200ms は、ネギの先が通った扇を半透明で(設計 §3)
+  if (ms >= 0 && ms < 200 && on("trail")) {
+    cx.fillStyle = `rgba(255,255,255,${0.42 * (1 - ms / 200)})`;
     cx.beginPath();
-    cx.arc(x, y - h * 0.8 - bob, h * 0.17, 0, 7);
+    cx.moveTo(hx, hy);
+    cx.arc(hx, hy, n.len, n.START, n.a, true);
+    cx.closePath();
     cx.fill();
-    cx.strokeStyle = "#F7D9C4"; // 腕
-    cx.lineWidth = h * 0.045;
-    cx.beginPath();
-    cx.moveTo(x + h * 0.08, y - h * 0.55 - bob);
-    cx.lineTo(hx, hy);
-    cx.stroke();
   }
   // ネギ(白い根元を握り、緑の葉で打つ)
-  const L = h * 0.62, c = Math.cos(a), s = Math.sin(a);
-  cx.lineCap = "round";
+  const c = Math.cos(n.a), s = Math.sin(n.a), L = n.len;
+  if (on("negi")) {
+    cx.lineCap = "round";
+    cx.strokeStyle = "#3B2A1A";
+    cx.lineWidth = g.h * 0.075;
+    cx.beginPath();
+    cx.moveTo(hx, hy);
+    cx.lineTo(hx + c * L, hy + s * L);
+    cx.stroke();
+    cx.strokeStyle = "#F7F7EC";
+    cx.lineWidth = g.h * 0.05;
+    cx.beginPath();
+    cx.moveTo(hx, hy);
+    cx.lineTo(hx + c * L * 0.5, hy + s * L * 0.5);
+    cx.stroke();
+    cx.strokeStyle = "#6CC04A";
+    cx.beginPath();
+    cx.moveTo(hx + c * L * 0.5, hy + s * L * 0.5);
+    cx.lineTo(hx + c * L, hy + s * L);
+    cx.stroke();
+  }
+  // 当たったとき: 当たる点に星(はじける光)
+  for (let i = G.results.length - 1; i >= 0 && on("star"); i--) {
+    const r = G.results[i];
+    if (!r || r.res === "whiff" || r.res === "look") continue;
+    const age = pos - r.at;
+    if (age < 0 || age > 160) continue;
+    const cp = contactPoint(), q = age / 160, R = (14 + 22 * q) * S;
+    cx.save();
+    cx.translate(cp.x, cp.y);
+    cx.globalAlpha = 1 - q;
+    cx.fillStyle = r.res === "big" ? "#FFD84A" : "#FFFFFF";
+    cx.strokeStyle = "#3B2A1A";
+    cx.lineWidth = 2 * S;
+    cx.beginPath();
+    for (let k = 0; k < 16; k++) {
+      const rr = k % 2 ? R * 0.42 : R, ang = (k * Math.PI) / 8;
+      cx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+    }
+    cx.closePath();
+    cx.fill();
+    cx.stroke();
+    cx.restore();
+    break;
+  }
+}
+
+/** 野球のボール: 白い丸に赤い縫い目(設計 §2b)。 */
+function drawBaseball(x, y, r, fill = "#fff") {
+  cx.fillStyle = fill;
   cx.strokeStyle = "#3B2A1A";
-  cx.lineWidth = h * 0.075;
+  cx.lineWidth = Math.max(1, 2 * S * Math.min(1, r / (12 * S)));
   cx.beginPath();
-  cx.moveTo(hx, hy);
-  cx.lineTo(hx + c * L, hy + s * L);
+  cx.arc(x, y, r, 0, 7);
+  cx.fill();
   cx.stroke();
-  cx.strokeStyle = "#F7F7EC";
-  cx.lineWidth = h * 0.05;
+  cx.save();
   cx.beginPath();
-  cx.moveTo(hx, hy);
-  cx.lineTo(hx + c * L * 0.5, hy + s * L * 0.5);
-  cx.stroke();
-  cx.strokeStyle = "#6CC04A";
-  cx.beginPath();
-  cx.moveTo(hx + c * L * 0.5, hy + s * L * 0.5);
-  cx.lineTo(hx + c * L, hy + s * L);
-  cx.stroke();
+  cx.arc(x, y, r * 0.92, 0, 7);
+  cx.clip();
+  cx.strokeStyle = "#D9473B";
+  cx.lineWidth = Math.max(1, r * 0.11);
+  for (const side of [-1, 1]) {
+    const ox = x + side * r * 1.3;
+    cx.beginPath();
+    cx.arc(ox, y, r * 0.95, side < 0 ? -0.75 : Math.PI - 0.75, side < 0 ? 0.75 : Math.PI + 0.75);
+    cx.stroke();
+    if (r > 7 * S) {
+      for (const t of [-0.45, 0, 0.45]) {
+        const ang = (side < 0 ? 0 : Math.PI) + t, px = ox + Math.cos(ang) * r * 0.95, py = y + Math.sin(ang) * r * 0.95;
+        const nx = Math.cos(ang), ny = Math.sin(ang);
+        cx.beginPath();
+        cx.moveTo(px - nx * r * 0.13 - ny * r * 0.1, py - ny * r * 0.13 + nx * r * 0.1);
+        cx.lineTo(px + nx * r * 0.13 - ny * r * 0.1, py + ny * r * 0.13 + nx * r * 0.1);
+        cx.stroke();
+      }
+    }
+  }
+  cx.restore();
+}
+
+/**
+ * 投げた球 p の、pos での位置。影は地面をマウンドからホームへ進み、球は投手の手元の高さから出て、
+ * ホームの上・打者の腰の高さ(当たる点)に届く(設計 §2b)。u > 1 は手前(捕手の位置)へ抜ける。
+ */
+function ballPath(p, pos) {
+  const C = G.chart, c = contactPoint();
+  const u = (pos - (p.t - C.flight)) / C.flight;
+  const g0 = H * MOUND_V, g1 = H * PLATE_V;
+  const h0 = H * PITCHER_H * 0.55, h1 = g1 - c.y;
+  const gy = lerp(g0, g1, u);
+  const hgt = lerp(h0, h1, Math.min(u, 1)) * (u > 1 ? Math.max(0, 1 - (u - 1) * 2.5) : 1) + Math.sin(clamp(u, 0, 1) * Math.PI) * H * 0.012;
+  return { u, x: c.x, y: gy - hgt, gy, rad: lerp(6, 19, Math.min(Math.max(u, 0), 1.1)) * S };
 }
 
 function textOf(p, pos, all) {
@@ -569,34 +738,30 @@ function landing(p, r, order) {
 
 function drawBalls(pos) {
   const C = G.chart, P = C.pitches;
-  const px = fx(0.5), y0 = H * (MOUND_V - PITCHER_H * 0.55), y1 = H * (PLATE_V - 0.01);
+  const px = fx(0.5), y1 = contactPoint().y; // 打ち返したことばは、当たる点から飛ぶ
   cx.textAlign = "center";
   cx.textBaseline = "middle";
   let hrOrder = 0, hrTotal = 0;
-  for (let i = 0; i < P.length; i++) if (G.results[i] && isHomerun(G.results[i].res)) hrTotal++;
+  // 記録は「描く時刻より前のもの」だけを使う(打つ前の球を打球として描かない。巻き戻しや検証で時刻を戻したときも整合する)
+  const resAt = (i) => (G.results[i] && G.results[i].at <= pos ? G.results[i] : undefined);
+  for (let i = 0; i < P.length; i++) if (resAt(i) && isHomerun(resAt(i).res)) hrTotal++;
   for (let i = 0; i < P.length; i++) {
-    const p = P[i], r = G.results[i];
+    const p = P[i], r = resAt(i);
     const rel = p.t - C.flight;
     if (rel > pos) break;
     const hit = r && r.res !== "look" && r.res !== "whiff";
     if (!hit) {
-      // 飛んでくる球(まだ声になっていない=輪郭だけ)。空振り・見逃しはそのまま後ろへ抜ける
-      const u = (pos - rel) / C.flight;
+      // 飛んでくる球(まだ声になっていない=輪郭だけ)。空振り・見逃しはそのまま手前(捕手の位置)へ抜ける
+      const bp = ballPath(p, pos), u = bp.u;
       if (u > 1.4) continue;
-      const y = lerp(y0, y1, u), rad = lerp(6, 19, Math.min(u, 1.1)) * S;
+      const rad = bp.rad, y = bp.y;
       const al = u > 1 ? clamp(1 - (u - 1) / 0.4, 0, 1) : 1;
       cx.globalAlpha = al;
-      cx.fillStyle = "rgba(0,0,0,.14)";
+      cx.fillStyle = "rgba(0,0,0,.18)"; // 地面の影
       cx.beginPath();
-      cx.ellipse(px, y + rad * 1.5, rad * 0.9, rad * 0.3, 0, 0, 7);
+      cx.ellipse(px, bp.gy, rad * 0.9, rad * 0.3, 0, 0, 7);
       cx.fill();
-      cx.fillStyle = r ? "#CFCFC8" : "#fff";
-      cx.strokeStyle = "#3B2A1A";
-      cx.lineWidth = 2 * S;
-      cx.beginPath();
-      cx.arc(px, y, rad, 0, 7);
-      cx.fill();
-      cx.stroke();
+      drawBaseball(px, y, rad, r ? "#CFCFC8" : "#fff");
       cx.font = font(lerp(13, 27, Math.min(u, 1)) * S);
       outlined(ballLabel(p), px, y - rad - lerp(10, 20, Math.min(u, 1)) * S, r ? "#B8B8B0" : "#fff", r ? "#77776F" : "#3B2A1A", 4 * S);
       cx.globalAlpha = 1;
@@ -659,23 +824,27 @@ function drawJudge(pos) {
   let last = null;
   for (let i = G.results.length - 1; i >= 0; i--) {
     const r = G.results[i];
-    if (r && (!last || r.at > last.at)) last = r;
+    if (r && r.at <= pos && (!last || r.at > last.at)) last = r;
     if (r && pos - r.at > 3000) break;
   }
   if (!last) return;
   const el = pos - last.at;
   if (el < 0 || el > 800) return;
   const hr = isHomerun(last.res);
-  cx.textAlign = "center";
+  // 柱の右端に右寄せ、ワイプの下(50%)。球の通り道(柱の中央 ± 当たる点の半径 + 6px)より右に収める(設計 §2)
+  cx.textAlign = "right";
   cx.textBaseline = "middle";
   cx.globalAlpha = clamp((800 - el) / 250, 0, 1);
-  cx.font = font((hr ? 26 : 20) * S * (1 + 0.25 * Math.max(0, 1 - el / 120)));
-  const x = fx(0.5) + FW * 0.12, y = H * (PLATE_V - 0.13) - el * 0.02 * S;
+  const x = fx(0.985), y = H * 0.5, room = x - (fx(0.5) + contactPoint().r + 6);
+  let fs = (hr ? 22 : 18) * S * (1 + 0.1 * Math.max(0, 1 - el / 120));
+  cx.font = font(fs);
+  const tw = cx.measureText(LABEL[last.res]).width + 10 * S; // 縁取りの分
+  if (tw > room) cx.font = font((fs *= room / tw));
   outlined(LABEL[last.res], x, y, last.res === "big" ? "#FFD84A" : hr ? "#fff" : "#F0EDE2", hr ? "#E0563B" : "#5B4A3A", 5 * S);
   if (last.res !== "look" && last.res !== "big") {
     cx.font = font(13 * S, 700);
     const s = (last.dt < 0 ? "はやい" : "おそい") + (DEBUG ? ` ${Math.round(last.dt)}ms` : "");
-    outlined(s, x, y + 22 * S, "#fff", "#5B4A3A", 4 * S);
+    outlined(s, x, y + fs * 0.9, "#fff", "#5B4A3A", 4 * S);
   }
   cx.globalAlpha = 1;
 }
@@ -751,240 +920,321 @@ function drawHud() {
 // デザイン基本設計 §5。スタンドの左右の翼に、顔のない丸い頭と体の観客。ペンライトが拍で揺れる。
 // 位置・色・揺れの位相は番号から決める(同じプレイなら同じ絵)。背景画像に合わせて、画像の範囲(BG)から座標を取る。
 const CROWD_COLORS = ["#F7A8B8", "#8FB8E8", "#F7D86A", "#9EDCCB", "#FFFFFF", "#C9A8E8"];
-function drawCrowd(pos) {
-  const t = pos;
+/** 観客の並び(描画と検証の口の両方が使う)。人ごとに位置・半径・弾み・服の色・ペンライトの角度(無ければ null)。 */
+function crowdPeople(pos) {
   const b = G.chart && G.mode !== "loading" && G.mode !== "ready" ? beatAt(pos) : { phase: (performance.now() % 600) / 600 };
   let hr = 0;
   if (G.chart) for (let i = 0; i < G.results.length; i++) if (G.results[i] && isHomerun(G.results[i].res)) hr++;
   const lights = clamp(0.3 + hr * 0.04, 0.3, 1); // ボルテージ: 連続ホームランでペンライトが増える
-  const rows = 4;
+  const out = [];
   for (let wing = 0; wing < 2; wing++) {
-    const u0 = wing === 0 ? 0.015 : 0.615, u1 = wing === 0 ? 0.385 : 0.985;
-    for (let r = 0; r < rows; r++) {
+    const u0 = wing === 0 ? 0.015 : 0.63, u1 = wing === 0 ? 0.37 : 0.985; // 中央(0.385〜0.615)はステージ前で空ける(体の端まで含めて)
+    for (let r = 0; r < 4; r++) {
       const v = 0.168 + r * 0.021; // 画像内の高さの比
-      const n = 9 + (r % 2);
+      const n = 11 + (r % 2); // 1 段 11〜12 人(設計 §5: 10〜14)
+      let prevCol = -1;
       const rad = BG.w * (0.0095 + r * 0.0009);
       for (let c = 0; c < n; c++) {
         const id = wing * 400 + r * 40 + c;
         const u = lerp(u0, u1, (c + 0.5 + (r % 2) * 0.35 - 0.17) / n);
-        const x = BG.x + BG.w * u + (hash01(id) - 0.5) * rad * 0.6;
-        const y = BG.y + BG.h * v + (hash01(id + 90) - 0.5) * rad * 0.4;
-        const hop = Math.max(0, Math.sin((b.phase + hash01(id + 7) * 0.15) * Math.PI)) * rad * 0.18; // 拍で小さく弾む
-        const col = CROWD_COLORS[Math.floor(hash01(id + 3) * CROWD_COLORS.length)];
-        cx.lineWidth = Math.max(1, rad * 0.16);
-        cx.strokeStyle = "#3B2A1A";
-        // 体
-        cx.fillStyle = col;
-        cx.beginPath();
-        cx.arc(x, y + rad * 1.55 - hop, rad * 1.15, Math.PI, 0);
-        cx.closePath();
-        cx.fill();
-        cx.stroke();
-        // 頭
-        cx.fillStyle = "#F7D9C4";
-        cx.beginPath();
-        cx.arc(x, y - hop, rad * 0.78, 0, 7);
-        cx.fill();
-        cx.stroke();
-        // ペンライト
-        if (hash01(id + 11) < lights) {
-          const sway = Math.sin((b.phase + hash01(id + 21)) * Math.PI * 2) * 0.55 + (hash01(id + 5) - 0.5) * 0.3;
-          const lx = x + rad * 0.9, ly = y + rad * 0.4 - hop;
-          cx.strokeStyle = hash01(id + 31) < 0.8 ? "#33BDB2" : "#FFD84A";
-          cx.lineWidth = Math.max(1.5, rad * 0.32);
-          cx.lineCap = "round";
-          cx.beginPath();
-          cx.moveTo(lx, ly);
-          cx.lineTo(lx + Math.sin(sway) * rad * 1.9, ly - Math.cos(sway) * rad * 1.9);
-          cx.stroke();
-        }
+        let ci = Math.floor(hash01(id + 3) * CROWD_COLORS.length);
+        if (ci === prevCol) ci = (ci + 1) % CROWD_COLORS.length; // 隣どうし同じ服の色にしない
+        prevCol = ci;
+        out.push({
+          wing, row: r, u, rad, col: CROWD_COLORS[ci],
+          x: BG.x + BG.w * u + (hash01(id) - 0.5) * rad * 0.6,
+          y: BG.y + BG.h * v + (hash01(id + 90) - 0.5) * rad * 0.4,
+          hop: Math.max(0, Math.sin((b.phase + hash01(id + 7) * 0.15) * Math.PI)) * rad * 0.18, // 拍で小さく弾む
+          light: hash01(id + 11) < lights ? { sway: Math.sin((b.phase + hash01(id + 21)) * Math.PI * 2) * 0.55 + (hash01(id + 5) - 0.5) * 0.3, gold: hash01(id + 31) >= 0.8 } : null,
+        });
       }
+    }
+  }
+  return out;
+}
+
+function drawCrowd(pos) {
+  for (const p of crowdPeople(pos)) {
+    const { x, y, rad, hop } = p;
+    cx.lineWidth = Math.max(1, rad * 0.16);
+    cx.strokeStyle = "#3B2A1A";
+    cx.fillStyle = p.col; // 体
+    cx.beginPath();
+    cx.arc(x, y + rad * 1.55 - hop, rad * 1.15, Math.PI, 0);
+    cx.closePath();
+    cx.fill();
+    cx.stroke();
+    cx.fillStyle = "#F7D9C4"; // 頭
+    cx.beginPath();
+    cx.arc(x, y - hop, rad * 0.78, 0, 7);
+    cx.fill();
+    cx.stroke();
+    if (p.light) { // ペンライト
+      const lx = x + rad * 0.9, ly = y + rad * 0.4 - hop;
+      cx.strokeStyle = p.light.gold ? "#FFD84A" : "#33BDB2";
+      cx.lineWidth = Math.max(1.5, rad * 0.32);
+      cx.lineCap = "round";
+      cx.beginPath();
+      cx.moveTo(lx, ly);
+      cx.lineTo(lx + Math.sin(p.light.sway) * rad * 1.9, ly - Math.cos(p.light.sway) * rad * 1.9);
+      cx.stroke();
     }
   }
 }
 
-// ---------------------------------------------------------------- 飛距離ウィンドウ(別枠)
-// デザイン基本設計 §6。打球が「どのくらい・どの場所へ」届いたかを、真上から見たミニ図で見せる。
-// 結果(G.results)から毎フレーム求めるので、曲の巻き戻しでも整合する。計算は carry.js(純関数)。
-const CARRY_R = 172; // ミニ図に映す距離(m)
-function drawCarryWindow(pos) {
-  const w = Math.min(FW * 0.43, 190 * S), x = fx(0.985) - w, y = H * 0.285;
-  const head = 20 * S, foot = 38 * S, fh = w * 0.66, h = head + fh + foot;
-  // 結果から打球を集める
-  const hits = [];
+// ---------------------------------------------------------------- 打球のワイプ(外野のカメラ)
+// 設計 §6。メインの画面は内野。打ったあと、ボールが外野のどこまで飛んだかを、テレビ中継のようなワイプで見せる。
+// 結果(G.results)から毎フレーム求めるので、曲の巻き戻しでも整合する。位置の計算は carry.js(純関数)。
+const STAND_COLORS = ["#F7C3B8", "#BFD0E8", "#FBE59A", "#BFE0C8", "#D7C7EC"];
+
+/** いま見せる打球(いちばん新しい当たり)と、ワイプの枠・進み具合。打っていなければ open = 0。 */
+function wipeState(pos) {
+  if (!G.chart) return { open: 0 };
+  let li = -1;
   for (let i = 0; i < G.results.length; i++) {
     const r = G.results[i];
-    if (!r || r.at > pos) continue;
-    const c = carry(r.res, r.dt, G.chart.pitches[i].idx);
-    if (c) hits.push({ r, c });
+    if (!r || r.at > pos || r.res === "whiff" || r.res === "look") continue;
+    if (li < 0 || r.at > G.results[li].at) li = i;
   }
-  hits.sort((a, b) => a.r.at - b.r.at);
-  const last = hits[hits.length - 1];
-  const best = hits.reduce((m, o) => Math.max(m, o.c.dist), 0);
-  // 枠
-  cx.fillStyle = "#FFF8E7";
-  cx.strokeStyle = "#3B2A1A";
-  cx.lineWidth = 3 * S;
-  cx.beginPath();
-  rrect(x, y, w, h, 12 * S);
-  cx.fill();
-  cx.stroke();
-  cx.textBaseline = "middle";
-  cx.textAlign = "left";
-  cx.fillStyle = "#3B2A1A";
-  cx.font = font(11 * S);
-  cx.fillText("とんだ きょり", x + 10 * S, y + head * 0.55);
-  if (best > 0) {
-    cx.textAlign = "right";
-    cx.fillStyle = "#7A6A55";
-    cx.font = font(10 * S, 700);
-    cx.fillText(`ベスト ${Math.round(best)}m`, x + w - 10 * S, y + head * 0.55);
-  }
-  // ミニ図(ホームが下の中央)
-  const hx = x + w / 2, hy = y + head + fh - 4 * S;
-  const sc = Math.min((w - 16 * S) / (2 * CARRY_R * Math.sin(Math.PI / 4)), (fh - 8 * S) / CARRY_R);
-  const P = (m, deg) => [hx + Math.sin((deg * Math.PI) / 180) * m * sc, hy - Math.cos((deg * Math.PI) / 180) * m * sc];
+  if (li < 0) return { open: 0 };
+  const r = G.results[li];
+  const c = carry(r.res, r.dt, G.chart.pitches[li].idx);
+  const age = pos - r.at, f = wipeFlight(c, age);
+  if (f.open <= 0) return { open: 0 };
+  const w = Math.min(FW * 0.34, 170 * S), h = Math.min(H * 0.19, w * 0.75); // 柱の 34%。倒れ込む投手と 6px 以上離す(設計 §6)
+  return {
+    open: f.open, rect: { x: fx(0.985) - w, y: H * 0.28, w, h },
+    t: f.t, landed: f.landed, rolled: f.rolled,
+    shown: Math.round(c.dist * Math.min(1, f.t)), dist: c.dist, place: c.place,
+    landU: wipeProject(c.x, c.y, 0).u, ballM: Math.hypot(f.x, f.y), res: r.res, c, f, age, idx: li,
+  };
+}
+
+function drawWipe(pos) {
+  const ws = wipeState(pos);
+  if (!ws.open) return;
+  const { x, y, w, h } = ws.rect, c = ws.c, f = ws.f;
+  const P = (mx, my, mz = 0) => {
+    const p = wipeProject(mx, my, mz);
+    return [p.u * w, p.v * h, p.s];
+  };
+  const deg = (d) => (d * Math.PI) / 180;
+  const along = (dist, z, a0 = -62, a1 = 62, step = 4) => {
+    const pts = [];
+    for (let a = a0; a <= a1; a += step) pts.push(P(Math.sin(deg(a)) * dist(a), Math.cos(deg(a)) * dist(a), z));
+    return pts;
+  };
+  const poly = (pts, fill) => {
+    cx.fillStyle = fill;
+    cx.beginPath();
+    pts.forEach(([px, py], i) => (i ? cx.lineTo(px, py) : cx.moveTo(px, py)));
+    cx.closePath();
+    cx.fill();
+  };
+  cx.save();
+  cx.translate(x + w, y); // 右上の角から開く
+  cx.scale(ws.open, ws.open);
+  cx.translate(-w, 0);
   cx.save();
   cx.beginPath();
-  cx.rect(x + 3 * S, y + head, w - 6 * S, fh);
+  rrect(0, 0, w, h, 12 * S);
   cx.clip();
-  // 芝(扇形)
-  cx.fillStyle = "#DDEFA0";
-  cx.beginPath();
-  cx.moveTo(hx, hy);
-  for (let a = -45; a <= 45; a += 3) cx.lineTo(...P(CARRY_R, a));
-  cx.closePath();
-  cx.fill();
-  // スタンド(フェンスの外の帯)
-  cx.fillStyle = "#E7C9A0";
-  cx.beginPath();
-  for (let a = -45; a <= 45; a += 3) cx.lineTo(...P(fence(a), a));
-  for (let a = 45; a >= -45; a -= 3) cx.lineTo(...P(fence(a) + 16, a));
-  cx.closePath();
-  cx.fill();
-  // 内野
-  cx.fillStyle = "#F5D9AE";
-  cx.beginPath();
-  cx.moveTo(hx, hy);
-  cx.lineTo(...P(27.4, 45));
-  cx.lineTo(...P(38.8, 0));
-  cx.lineTo(...P(27.4, -45));
-  cx.closePath();
-  cx.fill();
-  // 距離の輪(50 / 100 / 150m)
-  cx.strokeStyle = "rgba(59,42,26,.35)";
-  cx.lineWidth = 1 * S;
-  cx.setLineDash([3 * S, 4 * S]);
-  for (const m of [50, 100, 150]) {
+  // 空と芝
+  cx.fillStyle = "#BFE6F2";
+  cx.fillRect(0, 0, w, h);
+  const wall0 = along(fence, 0), wall1 = along(fence, 4);
+  poly([...wall0, [w + 20, h + 20], [-20, h + 20]], "#D6EBA0");
+  // 芝の刈り目と内野の土・ファウルライン
+  cx.strokeStyle = "rgba(120,160,70,.25)";
+  cx.lineWidth = 3 * S;
+  for (const m of [45, 75]) {
+    const pts = along(() => m, 0, -45, 45, 5);
     cx.beginPath();
-    for (let a = -45; a <= 45; a += 3) (a === -45 ? cx.moveTo : cx.lineTo).call(cx, ...P(m, a));
+    pts.forEach(([px, py], i) => (i ? cx.lineTo(px, py) : cx.moveTo(px, py)));
     cx.stroke();
   }
-  cx.setLineDash([]);
-  cx.fillStyle = "rgba(59,42,26,.55)";
-  cx.font = font(8 * S, 700);
-  cx.textAlign = "center";
-  for (const m of [50, 100, 150]) cx.fillText(String(m), ...P(m, 0));
-  // フェンスとファウルライン
-  cx.strokeStyle = "#3B2A1A";
-  cx.lineWidth = 2.2 * S;
-  cx.beginPath();
-  for (let a = -45; a <= 45; a += 3) (a === -45 ? cx.moveTo : cx.lineTo).call(cx, ...P(fence(a), a));
-  cx.stroke();
+  poly([P(0, 0), ...along(() => 30, 0, -45, 45, 5)], "#F0D2A2");
+  cx.strokeStyle = "#FFFFFF";
   cx.lineWidth = 1.6 * S;
-  cx.beginPath();
-  cx.moveTo(hx, hy);
-  cx.lineTo(...P(CARRY_R, -45));
-  cx.moveTo(hx, hy);
-  cx.lineTo(...P(CARRY_R, 45));
-  cx.stroke();
-  // これまでの打球
-  for (let i = 0; i < hits.length - 1; i++) {
-    const { r, c } = hits[i];
-    cx.fillStyle = r.res === "big" ? "#FFD84A" : r.res === "hr" ? "#33BDB2" : "#fff";
+  for (const sg of [-1, 1]) {
+    const [ax, ay] = P(0, 0), [bx, by] = P(sg * Math.sin(deg(45)) * 98, Math.cos(deg(45)) * 98);
     cx.beginPath();
-    cx.arc(hx + c.x * sc, hy - c.y * sc, 2.8 * S, 0, 7);
-    cx.fill();
-    cx.lineWidth = 1.2 * S;
+    cx.moveTo(ax, ay);
+    cx.lineTo(bx, by);
     cx.stroke();
   }
-  // 最新の打球: ホームから飛んでいく
-  let shown = 0;
-  if (last) {
-    const age = pos - last.r.at;
-    const u = clamp(age / 900, 0, 1), e = 1 - (1 - u) * (1 - u) * (1 - u);
-    const lx = hx + last.c.x * sc * e, ly = hy - last.c.y * sc * e;
-    shown = last.c.dist * e;
-    cx.strokeStyle = "rgba(59,42,26,.7)";
-    cx.lineWidth = 1.6 * S;
-    cx.setLineDash([2 * S, 4 * S]);
-    cx.beginPath();
-    cx.moveTo(hx, hy);
-    cx.lineTo(lx, ly);
-    cx.stroke();
-    cx.setLineDash([]);
-    if (u >= 1 && age < 1600) {
-      cx.strokeStyle = `rgba(255,255,255,${1 - (age - 900) / 700})`;
-      cx.lineWidth = 3 * S;
+  // フェンス(壁)と、その向こうのスタンド(段ごとに高くなる)
+  poly([...wall1, ...wall0.slice().reverse()], "#5E8C6A");
+  const landA = Math.atan2(c.x, c.y);
+  for (let i = 0; i < 6; i++) {
+    const r0 = along((a) => fence(a) + 4 + i * 7, 4 + i * 4), r1 = along((a) => fence(a) + 11 + i * 7, 8 + i * 4);
+    poly([...r0, ...r1.slice().reverse()], STAND_COLORS[i % STAND_COLORS.length]);
+    // 観客(丸い頭)。ホームランが落ちた近くは跳ねる
+    for (let a = -58, k = 0; a <= 58; a += 6, k++) {
+      const d = fence(a) + 8 + i * 7;
+      const near = c.homerun && ws.landed && Math.abs(deg(a) - landA) < deg(14) && ws.age - WIPE_T.fly < 1200;
+      const hop = near ? Math.abs(Math.sin((ws.age - WIPE_T.fly) / 90 + k)) * 3 : 0;
+      const [px, py, sc] = P(Math.sin(deg(a)) * d, Math.cos(deg(a)) * d, 6 + i * 4 + hop);
+      cx.fillStyle = CROWD_COLORS[(i * 3 + k) % CROWD_COLORS.length];
       cx.beginPath();
-      cx.arc(lx, ly, (6 + 14 * ((age - 900) / 700)) * S, 0, 7);
-      cx.stroke();
+      cx.arc(px, py, Math.max(1.2, 3.2 * S * sc), 0, 7);
+      cx.fill();
     }
-    cx.fillStyle = last.r.res === "hit" ? "#fff" : "#FFD84A";
-    cx.strokeStyle = "#3B2A1A";
-    cx.lineWidth = 2.2 * S;
+  }
+  // フェンスの距離の数字
+  cx.textAlign = "center";
+  cx.textBaseline = "middle";
+  cx.font = font(9 * S, 800);
+  for (const a of [-45, 0, 45]) { // 左右のライン際(45°)と、センター
+    const [px, py] = P(Math.sin(deg(a)) * fence(a), Math.cos(deg(a)) * fence(a), 2);
+    outlined(String(Math.round(fence(a))), px - Math.sign(a) * 11 * S, py, "#FFFFFF", "#2E4A36", 3 * S);
+  }
+  // 打球: 軌跡(点)・影・ボール。落ちた所(ホームラン)は光る
+  cx.fillStyle = "rgba(255,255,255,.85)";
+  for (let q = 0.06; q < Math.min(f.t, 1); q += 0.08) {
+    const g = wipeFlight(c, q * WIPE_T.fly), [px, py, sc] = P(g.x, g.y, g.z);
     cx.beginPath();
-    cx.arc(lx, ly, 6 * S, 0, 7);
+    cx.arc(px, py, Math.max(1, 1.6 * S * sc), 0, 7);
     cx.fill();
+  }
+  const [sx, sy, ss] = P(f.x, f.y, 0);
+  cx.fillStyle = "rgba(0,0,0,.25)";
+  cx.beginPath();
+  cx.ellipse(sx, sy, Math.max(2, 6 * S * ss), Math.max(1, 2 * S * ss), 0, 0, 7);
+  cx.fill();
+  if (ws.landed && c.homerun) {
+    const q = Math.min(1, (ws.age - WIPE_T.fly) / 600);
+    cx.strokeStyle = `rgba(255,216,74,${1 - q})`;
+    cx.lineWidth = 3 * S;
+    cx.beginPath();
+    cx.arc(sx, sy, (6 + 26 * q) * S * Math.max(0.5, ss), 0, 7);
     cx.stroke();
   }
-  cx.fillStyle = "#fff";
+  const [bx, by, bs] = P(f.x, f.y, f.z);
+  drawBaseball(bx, by, Math.max(3 * S, 8 * S * bs));
+  cx.restore();
+  // 札・距離・場所
+  cx.textAlign = "left";
+  cx.font = font(10 * S, 800);
+  const chipW = cx.measureText("だきゅう").width + 14 * S;
+  cx.fillStyle = "#FFF8E7";
   cx.strokeStyle = "#3B2A1A";
   cx.lineWidth = 2 * S;
   cx.beginPath();
-  cx.arc(hx, hy, 3.4 * S, 0, 7);
+  rrect(7 * S, 7 * S, chipW, 18 * S, 6 * S);
   cx.fill();
   cx.stroke();
-  cx.restore();
-  // 数字と場所
+  cx.fillStyle = "#3B2A1A";
+  cx.fillText("だきゅう", 14 * S, 16.5 * S);
   cx.textAlign = "center";
-  const fy = y + head + fh;
-  if (last) {
-    cx.font = font(21 * S, 900);
-    const hr = last.c.homerun;
-    outlined(`${Math.round(shown)} m`, x + w / 2, fy + foot * 0.36, hr ? "#1E8F86" : "#3B2A1A", "#FFF8E7", 4 * S);
-    cx.font = font(10 * S, 700);
-    cx.fillStyle = "#3B2A1A";
-    cx.fillText(last.c.place, x + w / 2, fy + foot * 0.8);
-  } else {
-    cx.font = font(10 * S, 700);
-    cx.fillStyle = "#7A6A55";
-    cx.fillText("うつと ここに", x + w / 2, fy + foot * 0.3);
-    cx.fillText("とんだ きょりが でるよ", x + w / 2, fy + foot * 0.7);
+  cx.font = font(21 * S, 900);
+  outlined(`${ws.shown} m`, w / 2, h - 26 * S, c.homerun ? "#1E8F86" : "#3B2A1A", "#FFFFFF", 5 * S);
+  if (ws.landed) {
+    cx.font = font(10 * S, 800);
+    outlined(c.place, w / 2, h - 10 * S, "#3B2A1A", "#FFFFFF", 4 * S);
   }
+  cx.strokeStyle = "#3B2A1A";
+  cx.lineWidth = 3.5 * S;
+  cx.beginPath();
+  rrect(0, 0, w, h, 12 * S);
+  cx.stroke();
+  cx.restore();
 }
 
 function frame() {
   requestAnimationFrame(frame); // 先に次を予約する(途中で例外や return があってもループが死なない)
+  drawFrame();
+}
+
+/** 1 フレーム描く。検証のとき(?debug=1)は、時刻を固定(G.debugPos)し、層を隠せる(G.hide)。 */
+function drawFrame() {
   const playing = G.mode === "playing";
-  const pos = G.chart && (playing || G.mode === "paused" || G.mode === "result") ? source.getPosition() : 0;
-  if (playing && G.chart) update(pos);
+  const live = G.chart && (playing || G.mode === "paused" || G.mode === "result");
+  const fixed = G.debugPos != null;
+  const pos = fixed ? G.debugPos : live ? source.getPosition() : 0;
+  if (playing && G.chart && !fixed) update(pos);
+  const on = (k) => !(G.hide && G.hide.has(k));
   cx.clearRect(0, 0, W, H);
-  drawBackground(playing ? pos : performance.now());
-  drawCrowd(playing || G.mode === "paused" || G.mode === "result" ? pos : performance.now());
-  drawPitcher(pos);
+  if (on("bg")) drawBackground(live ? pos : performance.now());
+  if (on("crowd")) drawCrowd(live || fixed ? pos : performance.now());
+  if (on("pitcher")) drawPitcher(pos);
   if (G.chart && G.song && G.mode !== "loading" && G.mode !== "ready") {
-    drawBeat(pos);
-    drawBoard(pos);
-    drawHud();
-    drawBatter(pos);
-    drawBalls(pos);
-    drawCarryWindow(pos);
-    drawJudge(pos);
-  } else drawBatter(0);
+    if (on("beat")) drawBeat(pos);
+    if (on("board")) drawBoard(pos);
+    if (on("hud")) drawHud();
+    if (on("batter")) drawBatter(pos);
+    if (on("balls")) drawBalls(pos);
+    if (on("wipe")) drawWipe(pos);
+    if (on("judge")) drawJudge(pos);
+  } else if (on("batter")) drawBatter(0);
 }
 
 // ---------------------------------------------------------------- 起動
+// 検証用: ?debug=1 のときだけ、状態をコンソールから見られるようにする(テストプレイで途中の姿を止めて確かめるため)
+// 描画と同じ関数を返す(テストプレイのケース lyric-homerun/test/playtest/cases.md の「検証の口」)
+if (DEBUG) {
+  const sfxLog = [];
+  const play0 = sfx.play.bind(sfx);
+  sfx.play = (name, ...rest) => {
+    sfxLog.push(name);
+    return play0(name, ...rest);
+  };
+  G.hide = new Set();
+  G.debugPos = null;
+  window.__LH = {
+    G, source, swing, ART,
+    api: {
+      setPos: (ms) => (G.debugPos = ms),
+      render: () => drawFrame(),
+      makeResult(i, res, dt = 0) {
+        const p = G.chart.pitches[i];
+        const at = p.t + (res === "look" ? WIN.hit : dt) + G.offset;
+        G.results[i] = { res, dt: res === "look" ? 0 : dt, at };
+        if (res !== "look") {
+          G.swings.push(at);
+          G.swings.sort((a, b) => a - b);
+        }
+        return at;
+      },
+      clear() {
+        G.results.length = 0;
+        G.swings.length = 0;
+      },
+      hide: (names) => (G.hide = new Set(names || [])),
+      async snap(name) {
+        const body = name.endsWith(".jpg") ? cv.toDataURL("image/jpeg", 0.85) : cv.toDataURL("image/png");
+        const r = await fetch("http://127.0.0.1:8765/" + name, { method: "POST", body });
+        return r.status;
+      },
+      contactPoint, batterGeom, batterPose, negiPose, pitcherPose, wipeState,
+      crowd: (pos) => crowdPeople(pos),
+      poseHand: (ms) => poseXform(batterGeom(), batterPose(ms))(batterGeom().hx, batterGeom().hy),
+      pitcherGeom() {
+        const h = H * PITCHER_H, w = ART.pitcher ? (h * ART.pitcher.width) / ART.pitcher.height : h * 0.5;
+        return { x: fx(0.5), y: H * MOUND_V, h, w };
+      },
+      release: (i) => G.chart.pitches[i].t - G.chart.flight,
+      ballState: (i, pos) => ballPath(G.chart.pitches[i], pos),
+      update: (pos) => update(pos),
+      finish: () => finish(),
+      /** 巻き戻しと同じ処理を通して ms へ移る(それより後の記録は捨てる)。描く時刻も ms に固定する */
+      seek(ms) {
+        G.debugPos = ms;
+        update(ms);
+        drawFrame();
+      },
+      /** メイン画面で、ホームランのことばがスタンドに残る位置(drawBalls と同じ landing) */
+      landing(i) {
+        let order = 0;
+        for (let k = 0; k < i; k++) if (G.results[k] && isHomerun(G.results[k].res)) order++;
+        return landing(G.chart.pitches[i], G.results[i], order);
+      },
+      layout: () => ({ W, H, S, FW, X0, fx0: fx(0), fx1: fx(1), MOUND_V, PLATE_V, BATTER_H, PITCHER_H, BATTER_X }),
+      sfxLog,
+    },
+  };
+}
+
 function boot() {
   $("build").textContent = `build ${BUILD}${IS_DEMO ? " demo" : ""}`;
   if (window.LH_BUILD !== BUILD) $("build").textContent += ` (HTML=${window.LH_BUILD} 版が混ざっています。再読み込みしてください)`;

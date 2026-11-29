@@ -12,6 +12,11 @@
 - 変更の最後に、Artifact を更新したこと(またはその必要がなかったこと)を報告に書く。
 - 設計に関係しない修正(バグ・テスト・ビルド番号など)は、この手順を省いてよい。
 
+### 1b. テストプレイは「ケース → クロスレビュー → 消化」で行う
+- 流れの定義は `ontology/process.yaml`(`playtest-cases` / `playtest-cross-review` / `playtest-execution`)。
+- リリックホームランのケースは `lyric-homerun/test/playtest/cases.md`、レビューの記録は `review-log.md`、結果は `results-YYYY-MM-DD.md`。
+- 設計書(Artifact)の元の HTML は `lyric-homerun/docs/design-spec.html`。ここを直して、`Artifact` ツールで同じ URL に再公開する。
+
 ### 2. イメージ画像は、すべてプログラムで作る。AI 生成の画像は、入力にも使わない
 - コンテスト規約は、作品に表示される絵に AI 生成物を使うことを一切認めない(`docs/ai-art-policy.md`)。
 - したがって画像は、**このリポジトリのプログラム(`tools/img2vector` やコードの描画)で作る**。Gemini などの画像生成 AI の出力は、完成品にも、**模写の元絵(入力)にも使わない**。
@@ -30,6 +35,7 @@
   （運用ルールは `ontology/README.md`）。
   - `ontology/textalive.yaml` — TextAlive App API / Songle（楽曲・歌詞・音源）
   - `ontology/infra.yaml` — GitHub Pages / Actions / sandbox・ブラウザ実装の落とし穴
+  - `ontology/process.yaml` — 作り方の流れ(設計書を先に直す、テストプレイのケース → クロスレビュー → 消化)
   - `ontology/rhythm-game.yaml` — リズムゲームの判定・入力・体感
     （判定窓が失敗音の遅れを決める、打ち逃しが次の入力を吸う、効果音の重ねすぎ 等）
 

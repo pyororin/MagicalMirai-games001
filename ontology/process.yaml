@@ -1,0 +1,102 @@
+# 作り方の流れ(プロセス)の知見。企画をまたいで使う。スキーマは ontology/README.md を参照
+# 「何を、どの順で、誰が確かめるか」を決めておくことで、思いつきの確認による漏れを防ぐ。
+domain: process
+
+concepts:
+  - id: design-artifact-first
+    what: >
+      UI・キャラクター・演出・素材の作り方を変える依頼は、コードより先に「基本設計」(企画ごとの設計書。
+      リリックホームランは Artifact https://claude.ai/artifact/96kYsyYV2rF8xb4UFMaDa5 、元の HTML は
+      lyric-homerun/docs/design-spec.html)を更新し、そのあとで設計どおりにコードを直す。
+      食い違いが見つかったら、コードでなく設計を先に直す。変更履歴の節に1行足す。
+    refs: [CLAUDE.md, lyric-homerun/docs/design-spec.html]
+
+  - id: playtest-cases
+    what: >
+      テストプレイは、思いつきで触るのでなく「ケース」にしてから行う。1ケース = 設計の節(どの約束を確かめるか)・
+      前提・手順・期待する結果・判定方法(自動/目視)・証拠(保存する画面の名前)。
+      期待する結果は、見て(または数値で)合否が決まる形に書く(「自然に見える」で終わらせない。
+      目視のケースも「何が見えれば合格か」を書く)。ユーザーが明言した観点は、必ずどれかのケースに対応させる。
+      置き場: <企画>/test/playtest/cases.md(版番号を付ける)。
+    depends_on: [design-artifact-first]
+    refs: [lyric-homerun/test/playtest/cases.md]
+
+  - id: playtest-cross-review
+    what: >
+      ケースは、書いた人と別のレビュアー(独立したサブエージェント。書いた文脈を持たない)が、
+      設計書・ゲームの仕組みの設計・原作の調査・大方針と突き合わせてレビューする(クロスレビュー)。
+      観点: 漏れ(仕様やユーザーの観点を確かめるケースが無い)/ 食い違い(期待が仕様と合わない)/
+      曖昧(合否の境目が無い・再現できない)/ 判定不能(その方法では測れない)/ 過剰・重複。
+      重大度(高/中/低)を付け、高が1つでもあれば「不満足」。直して版を上げ、満足するまで繰り返す。
+      レビュアーにはファイルを編集させず、指摘だけを返させる(直すのは書いた側)。
+      記録: <企画>/test/playtest/review-log.md(回ごとに、指摘・対応・判定)。
+    depends_on: [playtest-cases]
+    refs: [lyric-homerun/test/playtest/review-log.md]
+
+  - id: playtest-execution
+    what: >
+      クロスレビューで「満足」になったケースだけを消化する。ゲームに検証の口(?debug=1 のときだけ window.__LH)を用意し、
+      描画と同じ式で位置・姿勢を返す関数(api)と、時刻を止めて特定の瞬間を描かせる手段(一時停止+状態の差し替え)を使う。
+      自動のケースは runner(数値の合否)、目視のケースは保存した画面を見て、理由を1行で書く。
+      不合格は直して、そのケースを消化し直す(全部合格になるまで)。結果は <企画>/test/playtest/results-YYYY-MM-DD.md。
+      仕様そのものが違うと分かったら、設計書を先に直し(design-artifact-first)、ケースも直して再レビューする。
+    depends_on: [playtest-cross-review]
+    refs: [lyric-homerun/test/playtest/runner.js, lyric-homerun/tools/playtest-recv.py]
+
+pitfalls:
+  - id: playtest-without-cases-misses-the-point
+    symptom: >
+      テストプレイで「動いた」「エラーは無い」と確認したのに、ユーザーが触ると「野球に見えない」
+      「バットを振っているように見えない」「ボールの下をネギが素通りする」と言われる。
+    cause: >
+      確かめる観点を決めずに触り、画面全体のスクリーンショットを1枚見て判断していた。動きの途中(スイングの 40ms 等)や、
+      位置関係(ボールが届く高さとネギが通る高さ)は、止めて測らないと見えない。
+    solution: >
+      playtest-cases → playtest-cross-review → playtest-execution の順で行う。動きは時刻を止めて複数の瞬間を保存し、
+      並べて見る。位置関係は、描画と同じ式の api で数値として確かめる。
+    detection: >
+      ユーザーの観点(例: 野球感・デッサン・スイング・打球の見せ方)を書き出し、それぞれに対応するケースがあるかを数える。
+    verified: 2026-11-24 (lyric-homerun build 6 → 7)
+    refs: [lyric-homerun/test/playtest/cases.md]
+
+  - id: browser-screenshot-too-small-for-review
+    symptom: >
+      ブラウザの枠でスマホ幅を真似ると、スクリーンショットが縮小され(座標系が 800×600 などに変わる)、細部が判定できない。
+    cause: >
+      アプリの枠の大きさが変わると、端末の真似の表示が縮められる。スクリーンショットはその縮小後を撮る。
+    solution: >
+      判定に使う画面は、ゲームのキャンバスそのものを toDataURL で PNG にし、手元の受け取り口
+      (lyric-homerun/tools/playtest-recv.py)へ送って保存し、原寸で見る。
+    detection: >
+      スクリーンショットの「coordinate frame」が端末の大きさ(例 390×844)と違えば縮小されている。
+    verified: 2026-11-24 (lyric-homerun build 6)
+    refs: [lyric-homerun/tools/playtest-recv.py]
+
+  - id: numeric-playtest-passes-but-picture-wrong
+    symptom: >
+      自動判定はすべて合格なのに、画面を見ると明らかにおかしい(横長で野球場が3つ並ぶ、投げる前の球が当たった位置に止まって見える)。
+    cause: >
+      数値の判定は「決めた場所」しか見ない。描く関数が未来の結果(先に作った結果)を拾う、
+      背景をつなぐ処理が内野まで写す、といった「余計に描いたもの」は数値では拾えない。
+      runner 側の式が古い設計のまま(背景の幅)で、ゲームでなく判定がずれることもある。
+    solution: >
+      画面の大きさ(縦・横長)ごとに、少なくとも1枚は原寸の画面を目で見る(F6 の f6.png 等)。
+      描く関数は「描く時刻より前に確定した結果」だけを使う(G.results[i].at <= pos)。
+      設計を変えたら、runner の同じ式(背景の位置など)も同時に直す。
+    detection: >
+      全合格のあと、a9 の連続フレームと横長の1枚を並べて見る。「あるはずの無いもの」(余分な内野・早すぎる打球)を探す。
+    verified: 2026-11-24 (lyric-homerun build 7)
+    refs: [lyric-homerun/test/playtest/results-2026-11-24.md, lyric-homerun/app/src/game.js]
+
+  - id: hidden-pane-throttles-raf
+    symptom: >
+      フレーム時間を測ると中央値が約 1000ms(3 フレームしか取れない)。document.visibilityState は "visible" なのに遅い。
+    cause: >
+      デスクトップアプリのブラウザ枠が隠れている、またはセッションの画面が開かれていないと、
+      requestAnimationFrame が 1 秒に 1 回に間引かれる。visibilityState では分からない。
+    solution: >
+      重さ(F4)は、枠を表示し、ユーザーが画面を見ている間に測る。測れないときは「保留」と記録し、合否を付けない。
+    detection: >
+      perf() の frames が 3 秒で 10 未満なら、間引かれている。
+    verified: 2026-11-24 (lyric-homerun build 7)
+    refs: [lyric-homerun/test/playtest/runner.js]
