@@ -1,0 +1,593 @@
+<title>リリックホームラン デザイン基本設計</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* レイアウト: 左に目次、右に節。節ごとに「図 → 決めごと → 実装の置き場」。スマホでは1列。
+   色は既存ゲームの変数(index.html の :root)を土台にし、絵本調の茶色い輪郭線を使う。 */
+:root{
+  --bg:#FBF5E6; --panel:#FFFDF6; --ink:#3B2A1A; --mute:#7A6A55; --line:#D9C9A3;
+  --miku:#33BDB2; --mikuD:#1E8F86; --meiko:#C8453A; --gold:#F2C23A; --sky:#BFE6F2; --grass:#DDEFA0; --dirt:#F5D9AE;
+  --code:#F0E6CC; --ok:#2F8F5B; --warn:#B7791F;
+  --f-body:"Zen Maru Gothic","Hiragino Maru Gothic ProN","Yu Gothic",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#1F1812; --panel:#2A2119; --ink:#F3E9D4; --mute:#BBA98C; --line:#4A3C2C;
+  --miku:#4FD3C8; --mikuD:#7FE0D6; --meiko:#E8685C; --gold:#F2C23A; --sky:#35505C; --grass:#3E4A22; --dirt:#5A4630;
+  --code:#352A1F; --ok:#6CCB92; --warn:#E3B05B; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#1F1812; --panel:#2A2119; --ink:#F3E9D4; --mute:#BBA98C; --line:#4A3C2C;
+  --miku:#4FD3C8; --mikuD:#7FE0D6; --meiko:#E8685C; --gold:#F2C23A; --sky:#35505C; --grass:#3E4A22; --dirt:#5A4630;
+  --code:#352A1F; --ok:#6CCB92; --warn:#E3B05B; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.75 var(--f-body);padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px));padding-block:20px 56px}
+.wrap{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:200px minmax(0,1fr);gap:36px}
+nav{position:sticky;top:calc(env(safe-area-inset-top,0px) + 16px);align-self:start;font-size:13px}
+nav b{display:block;font-size:12px;letter-spacing:.12em;color:var(--mute);margin-bottom:8px}
+nav a{display:block;color:var(--ink);text-decoration:none;padding:5px 0 5px 10px;border-left:3px solid var(--line)}
+nav a:hover,nav a:focus-visible{border-color:var(--miku);outline:none;color:var(--mikuD)}
+header h1{font-weight:900;font-size:clamp(26px,4.4vw,40px);line-height:1.25;margin:0 0 6px;text-wrap:balance}
+header p{margin:0;color:var(--mute);max-width:62ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
+.chip{font:600 12px/1 var(--f-mono);padding:6px 9px;border:2px solid var(--ink);border-radius:999px;background:var(--panel)}
+section{margin-top:44px;scroll-margin-top:16px}
+h2{font-weight:900;font-size:22px;line-height:1.3;margin:0 0 4px;padding-bottom:8px;border-bottom:3px solid var(--ink)}
+h2 small{font:600 12px var(--f-mono);color:var(--mute);margin-left:10px;letter-spacing:.04em}
+h3{font-size:15px;margin:22px 0 6px}
+p{margin:.5em 0;max-width:68ch}
+.lede{color:var(--mute)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:20px;align-items:start;margin-top:14px}
+.card{background:var(--panel);border:2px solid var(--ink);border-radius:14px;padding:14px 16px;min-width:0}
+.card h3:first-child{margin-top:0}
+figure{margin:0;min-width:0}
+figcaption{font-size:12.5px;color:var(--mute);margin-top:6px;line-height:1.6}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:var(--f-body);fill:var(--ink)}
+.t-mute{fill:var(--mute)!important}
+ul{margin:.4em 0;padding-left:1.2em}li{margin:.2em 0;max-width:68ch}
+code,.mono{font-family:var(--f-mono);font-size:.88em}
+code{background:var(--code);padding:1px 5px;border-radius:5px}
+.tablewrap{overflow-x:auto;margin-top:10px;border:2px solid var(--ink);border-radius:12px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:13.5px;min-width:520px}
+th,td{padding:8px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{font-size:12px;letter-spacing:.06em;color:var(--mute);background:var(--code);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td.n,th.n{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:12px}
+.sw div{border:2px solid var(--ink);border-radius:10px;overflow:hidden;background:var(--panel);font-size:12px}
+.sw i{display:block;height:44px;border-bottom:2px solid var(--ink)}
+.sw span{display:block;padding:5px 8px;line-height:1.45}
+.sw b{display:block;font-size:12.5px}
+.rule{display:flex;gap:10px;margin:8px 0;max-width:68ch}
+.rule em{font-style:normal;font:700 11px var(--f-mono);padding:3px 7px;border-radius:6px;height:fit-content;flex:none;margin-top:3px}
+.must em{background:var(--ink);color:var(--bg)} .no em{background:var(--meiko);color:#fff} .tbd em{background:var(--gold);color:#3B2A1A}
+.where{margin-top:12px;font-size:13px;color:var(--mute);border-top:2px dashed var(--line);padding-top:8px}
+@media (max-width:820px){.wrap{grid-template-columns:minmax(0,1fr)}nav{position:static;display:flex;flex-wrap:wrap;gap:6px 14px}nav b{width:100%;margin:0}nav a{border-left:0;border-bottom:3px solid var(--line);padding:2px 0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<div class="wrap">
+<nav aria-label="目次">
+  <b>この設計書</b>
+  <a href="#principles">0 前提</a>
+  <a href="#tokens">1 色と文字と線</a>
+  <a href="#screen">2 画面の構成</a>
+  <a href="#ball">2b ボールと投球</a>
+  <a href="#miku">3 ミク(打者)</a>
+  <a href="#meiko">4 MEIKO(投手)</a>
+  <a href="#balance">4b バランスの基準</a>
+  <a href="#venue">5 ライブ会場と観客</a>
+  <a href="#carry">6 打球のワイプ</a>
+  <a href="#craft">7 手書き風の作り方</a>
+  <a href="#map">8 実装との対応</a>
+  <a href="#open">9 決めること</a>
+  <a href="#playtest">11 テストプレイ</a>
+  <a href="#log">10 変更履歴</a>
+</nav>
+
+<main>
+<header>
+  <h1>とどけ!リリックホームラン<br>デザイン基本設計</h1>
+  <p>UI とキャラクターの設計元。ここに書いた数値・名前・置き場を、プログラムの正とする。食い違いが見つかったら、コードでなくこの設計を先に直す。</p>
+  <div class="meta"><span class="chip">対象 lyric-homerun build 7 以降</span><span class="chip">画面 スマホ縦持ち(主)/ PC</span><span class="chip">絵はすべてプログラムで作る</span></div>
+  <div class="card" style="margin-top:16px">
+    <h3>進め方(この設計書が正)</h3>
+    <ol style="margin:.3em 0;padding-left:1.3em">
+      <li>UI・キャラクター・配置・演出・素材の作り方を変える依頼は、<b>先にこの設計書を更新</b>する(該当の節と §10 変更履歴)。</li>
+      <li>そのあと、設計書のとおりにコードを直す。食い違いが見つかったら、コードでなく設計を先に直す。</li>
+      <li>変更の報告に、設計書を更新したことを書く。</li>
+    </ol>
+    <p style="margin:6px 0 0;font-size:13px;color:var(--mute)">リポジトリの <code>CLAUDE.md</code> と <code>lyric-homerun/README.md</code> にも同じ約束を書いてある。</p>
+  </div>
+</header>
+
+<section id="principles">
+  <h2>0 前提<small>変えない約束</small></h2>
+  <p class="lede">デザインの判断は、次の5つに照らして決める。</p>
+  <div class="rule must"><em>歌う</em><div><b>打つ=歌う。</b>画面の主役は歌詞のことば。絵はことばの邪魔をしない。飛んでくることばは輪郭だけ、打つと色が付く。</div></div>
+  <div class="rule must"><em>絵本</em><div><b>やわらかい色と、太めの茶色い輪郭線。</b>原作のプーさんのホームランダービーに近い絵本調を新しく描き起こす。原作のキャラクター・絵・音は使わない。</div></div>
+  <div class="rule must"><em>かわいい</em><div><b>ミクは可愛いことが絶対条件。</b>口は極小の細い線。たらこ唇にしない。コミカルにしすぎない。顔を変えるときは公式イラストを先に見て、案を先に見せる。</div></div>
+  <div class="rule no"><em>AI不可</em><div><b>作品に出る絵・音・文章に AI 生成物を使わない。</b>コードの AI 支援は可。<b>イメージ画像はすべてプログラム(<code>tools/img2vector</code> やコードの描画)で作る。画像生成 AI の出力は、完成品にも元絵(入力)にも使わない</b>(絶対)。元絵にしてよいのは、人が描いた絵、コードやデータで描いた図、正規に許諾を得た絵(作者名を明示)だけ。出どころは <code>art-src/provenance.json</code> に書き、<code>python tools/check_art_provenance.py</code> が通ること。画像を入れるときは毎回知らせる。</div></div>
+  <div class="rule must"><em>ピアプロ</em><div><b>二次創作はピアプロキャラクターズだけ。</b>打者は初音ミク、投手は MEIKO。クレジットと TextAlive App 利用規約を画面に常設する。</div></div>
+</section>
+
+<section id="tokens">
+  <h2>1 色と文字と線<small>tokens</small></h2>
+  <p class="lede">既存のゲーム(<code>app/index.html</code> の <code>:root</code>)の色を正とし、ゲーム内の判定色・景色の色を足す。</p>
+  <div class="sw" role="list">
+    <div><i style="background:#3B2A1A"></i><span><b>ink 茶</b>#3B2A1A 文字・輪郭線</span></div>
+    <div><i style="background:#7A6A55"></i><span><b>mute</b>#7A6A55 補足</span></div>
+    <div><i style="background:#FFF8E7"></i><span><b>panel</b>#FFF8E7 カード・掲示板</span></div>
+    <div><i style="background:#C9B48C"></i><span><b>line</b>#C9B48C 区切り</span></div>
+    <div><i style="background:#33BDB2"></i><span><b>miku</b>#33BDB2 主色・ホームラン</span></div>
+    <div><i style="background:#1E8F86"></i><span><b>mikuD</b>#1E8F86 濃い主色</span></div>
+    <div><i style="background:#FFD84A"></i><span><b>gold</b>#FFD84A 特大</span></div>
+    <div><i style="background:#E0563B"></i><span><b>hr縁</b>#E0563B ホームランの縁・ランク</span></div>
+    <div><i style="background:#C8453A"></i><span><b>meiko</b>#C8453A 投手の赤</span></div>
+    <div><i style="background:#DDEFA0"></i><span><b>grass</b>#DDEFA0 芝</span></div>
+    <div><i style="background:#F5D9AE"></i><span><b>dirt</b>#F5D9AE 土</span></div>
+    <div><i style="background:#BFE6F2"></i><span><b>sky</b>#BFE6F2 空</span></div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h3>文字</h3>
+      <ul>
+        <li>丸ゴシック系。<code>Hiragino Maru Gothic ProN / Noto Sans JP / Yu Gothic</code>(コードの <code>FONT</code>)。太さは 700〜900 を使う。</li>
+        <li>ことばは必ず<b>縁取り</b>(茶の外線 + 内側に色)で描く。背景の絵の上でも読める。</li>
+        <li>大きさは <code>S = min(W/390, H/760)</code> で拡縮。基準: ホームラン文字 26、HUD 15・12、曲名 10。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>線と形</h3>
+      <ul>
+        <li>輪郭は茶(ink)。キャラ・UI カード 2〜3px、ことばの縁取り 4px(<code>S</code> 倍)。</li>
+        <li>カードは角丸 14〜18px、panel 色の塗り、茶の輪郭。影は付けない(べた塗りと線だけ)。</li>
+        <li>絵はべた塗り+輪郭。グラデーションやぼかしを絵に使わない(方針B)。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>判定の色</h3>
+      <ul>
+        <li>特大ホームラン: gold 文字、茶の縁</li>
+        <li>ホームラン: 白文字、hr縁(赤橙)</li>
+        <li>ヒット: 白〜薄い灰、茶の縁</li>
+        <li>空振り・見逃し: 灰色、小さく</li>
+        <li>届いたことば(スタンド): ホームランは miku、特大は gold</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>ダークモード</h3>
+      <p>ゲーム画面は昼の球場で固定(単一の見た目)。メニュー・結果のカードも panel 色で固定する。この設計書のページだけがテーマに追従する。</p>
+    </div>
+  </div>
+  <p class="where">実装: 色は <code>app/index.html</code> の CSS 変数と <code>app/src/game.js</code> の描画。トークンを増やすときは、この節に先に書く。</p>
+</section>
+
+<section id="screen">
+  <h2>2 画面の構成<small>portrait 390×760 基準</small></h2>
+  <p class="lede">縦長の「柱」を中心に置く(横長の画面でも中央の柱で遊ぶ)。高さの比率は背景の絵とゲームの座標が一致するよう固定する。<b>背景の絵は画面の高さに合わせ、柱の中央に置く</b>(上下は切らない。マウンド 40%・ホーム 70% を保つ)。横長で左右が余るときは、<b>スタンド(画面の上 25% まで)だけ</b>を左右反転した同じ絵でつなぎ、その下は芝の色でべた塗りにする(内野を左右に写さない。野球場が3つ並んで見えるため)。</p>
+  <div class="grid2">
+    <figure>
+      <svg viewBox="0 0 390 760" role="img" aria-label="画面の高さの配分を示す図" width="390">
+        <rect x="1" y="1" width="388" height="758" rx="14" fill="var(--sky)" stroke="var(--ink)" stroke-width="3"/>
+        <!-- 掲示板 -->
+        <rect x="16" y="38" width="358" height="48" rx="12" fill="var(--panel)" stroke="var(--ink)" stroke-width="3"/>
+        <text x="195" y="68" text-anchor="middle" font-size="15" font-weight="800">掲示板(いまのフレーズ)</text>
+        <text x="56" y="22" font-size="11" font-weight="700">のこり 30球</text><text x="374" y="22" text-anchor="end" font-size="12" font-weight="800">ホームラン 0 / ノルマ 9</text>
+        <!-- stands -->
+        <rect x="1" y="122" width="388" height="82" fill="#E7C9A0" stroke="var(--ink)" stroke-width="2" opacity=".9"/>
+        <text x="195" y="168" text-anchor="middle" font-size="13" font-weight="800">スタンド(観客・歌詞が残る)</text>
+        <text x="8" y="116" font-size="10" class="t-mute">16%</text><text x="8" y="218" font-size="10" class="t-mute">27%</text>
+        <!-- field -->
+        <rect x="1" y="206" width="388" height="553" fill="var(--grass)" opacity=".85"/>
+        <!-- carry window -->
+        <rect x="224" y="216" width="152" height="136" rx="10" fill="var(--panel)" stroke="var(--ink)" stroke-width="3" stroke-dasharray="0"/>
+        <text x="300" y="238" text-anchor="middle" font-size="11" font-weight="800">とんだ きょり</text>
+        <text x="300" y="296" text-anchor="middle" font-size="22" font-weight="900" fill="var(--mikuD)">128 m</text>
+        <text x="300" y="338" text-anchor="middle" font-size="10">ライト・スタンドイン</text>
+        <!-- mound -->
+        <ellipse cx="195" cy="304" rx="40" ry="11" fill="var(--dirt)" stroke="var(--ink)" stroke-width="2"/>
+        <circle cx="195" cy="266" r="12" fill="var(--meiko)" stroke="var(--ink)" stroke-width="2"/>
+        <rect x="183" y="278" width="24" height="26" rx="6" fill="var(--meiko)" stroke="var(--ink)" stroke-width="2"/>
+        <line x1="2" y1="304" x2="388" y2="304" stroke="var(--ink)" stroke-dasharray="4 4"/><text x="8" y="298" font-size="10" class="t-mute">40% 投手の足元</text>
+        <!-- ball path -->
+        <line x1="195" y1="296" x2="195" y2="528" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 6"/>
+        <!-- plate -->
+        <ellipse cx="195" cy="532" rx="68" ry="34" fill="var(--dirt)" stroke="var(--ink)" stroke-width="2"/>
+        <path d="M185 528h20l4 9h-28z" fill="#fff" stroke="var(--ink)" stroke-width="2"/>
+        <line x1="2" y1="532" x2="388" y2="532" stroke="var(--ink)" stroke-dasharray="4 4"/><text x="8" y="526" font-size="10" class="t-mute">70% ホーム</text>
+        <!-- batter -->
+        <rect x="120" y="436" width="40" height="100" rx="12" fill="var(--miku)" opacity=".85" stroke="var(--ink)" stroke-width="2"/>
+        <text x="140" y="494" text-anchor="middle" font-size="10" font-weight="800" fill="#fff" style="fill:#fff">ミク</text>
+        <!-- input band -->
+        <rect x="1" y="494" width="388" height="265" fill="var(--ink)" opacity=".10"/>
+        <text x="195" y="640" text-anchor="middle" font-size="14" font-weight="800">入力帯(下 35%)</text>
+        <text x="195" y="662" text-anchor="middle" font-size="11" class="t-mute">指で隠れてよい。見る物を置かない</text>
+        <text x="195" y="750" text-anchor="middle" font-size="10" class="t-mute">♪ 曲名 / 作者   build 2</text>
+      </svg>
+      <figcaption>色の付いた箱は目安の位置。高さの比率は背景画像(1080×2100 前後)と合わせてある。</figcaption>
+    </figure>
+    <div>
+      <div class="tablewrap"><table>
+        <tr><th>要素</th><th class="n">高さ(上から)</th><th>決めごと</th></tr>
+        <tr><td>HUD</td><td class="n">3%</td><td>左に一時停止・のこり球数、右にホームラン数/ノルマ。ノルマ達成で gold</td></tr>
+        <tr><td>判定の文字</td><td class="n">約50%</td><td><b>柱の右端から 1.5% 内側に右寄せ</b>、高さは画面の 50%(ワイプの下、当たる点の上)。打って 0.8 秒だけ出る(はじめの 0.12 秒は 1.1 倍から縮む)。大きさ: ホームランと特大 22px×<code>S</code>、ほか 18px×<code>S</code>。<b>球の通り道(柱の中央 ± 当たる点の半径 + 6px)より右に収める</b>(幅が足りなければ文字を縮める)。次の球を隠さない。その下に「はやい / おそい」を 13px×<code>S</code> で出す(特大と見逃しでは出さない。検証のとき(?debug=1)はずれの ms も出す)</td></tr>
+        <tr><td>掲示板</td><td class="n">5〜12%</td><td>いまのフレーズ。<b>投げられる文字だけ色付き</b>(色が譜面と一致)</td></tr>
+        <tr><td>スタンド</td><td class="n">16〜27%</td><td>観客と、届いたことばが溜まる(5段)。§5</td></tr>
+        <tr><td>打球のワイプ</td><td class="n">28〜47%</td><td>打った後だけ出る(柱の右端・幅 34%)。球の通り道と、<b>投げる動きの中の投手</b>を隠さない。§6</td></tr>
+        <tr><td>投手(足元)</td><td class="n">40%</td><td>中央。身長 画面高の 14%。§4</td></tr>
+        <tr><td>当たる点</td><td class="n">約59%</td><td>ホームの上・打者の腰の高さ(ホーム − 打者の身長×0.45)。球はここに届き、ネギはここを通る(§2b §3)。<b>拍の輪は当たる点の右</b>(柱の中央 + 柱幅×0.2、高さは当たる点)に無彩色で出す(入力帯に置かない)</td></tr>
+        <tr><td>ホーム</td><td class="n">70%</td><td>中央。ホームベース(地面)。入力帯の中にあるが、手がかり(拍の輪・当たる点)はここに置かない</td></tr>
+        <tr><td>打者(足元)</td><td class="n">76.5%</td><td>ホームの左(右打ち)。足元の x = 柱の中央 − 柱幅×0.30(ネギが当たる点まで届く距離)。身長 画面高の 24%。§3</td></tr>
+        <tr><td>入力帯</td><td class="n">65〜100%</td><td>タップ/クリック/Space。情報を置かない</td></tr>
+      </table></div>
+      <h3>操作</h3>
+      <ul>
+        <li>画面のどこでもタップ=スイング。PC は Space / クリック。<b>押した瞬間に確定</b>(長押しにしない)。</li>
+        <li>入力から当たりまでを遅らせない。押した瞬間にネギは当たりの位置にあり、振り切りの動きは後から付く。</li>
+        <li>空振りしても音とネギの残像は返す。球が無いときの素振りは減点しない。</li>
+      </ul>
+    </div>
+  </div>
+  <p class="where">実装: <code>PLATE_V=0.7 / MOUND_V=0.4</code>、<code>fx(u)</code>(柱の座標)、<code>drawBackground / drawBoard / drawHud / drawBalls</code>(<code>app/src/game.js</code>)。</p>
+</section>
+
+<section id="ball">
+  <h2>2b ボールと投球の見え方<small>野球に見せる</small></h2>
+  <p class="lede">テストプレイで、ボールが縫い目の無い白い丸で、地面のホームへ向かって落ちていくように見えた。野球に見えるよう、次の約束にする。</p>
+  <ul>
+    <li><b>野球のボール</b>: 白い丸に、<b>赤い縫い目</b>(左右の弧2本と、短い縫い糸の線)。ことば(歌詞)は今までどおりボールの上に出す。</li>
+    <li><b>影</b>: 地面に影を描く。影は<b>マウンドからホームへ</b>まっすぐ進む(奥行きの手がかり。原作でも影が目印)。</li>
+    <li><b>高さ</b>: ボールは投手の手元の高さから出て、<b>ホームの上・打者の腰の高さ</b>に届く(§3 の当たる点)。影とボールの間が、ボールの高さ。</li>
+    <li><b>大きさ</b>: 遠くは小さく、近づくほど大きい(今までどおり)。</li>
+    <li><b>見逃し・空振り</b>: そのまま手前(捕手の位置)へ抜け、<b>到達のあと飛行時間の 40% で消える</b>(u = 1.4)。</li>
+  </ul>
+  <p class="where">実装: <code>drawBalls / drawBaseball</code>(<code>game.js</code>)。当たる点は <code>contactPoint()</code>(打者の手元と同じ式から出す)。</p>
+</section>
+
+<section id="miku">
+  <h2>3 ミク(打者)<small>右打ち</small></h2>
+  <p class="lede">ミクは<b>右利き</b>。ホームの左側(画面の左)に立ち、胸をホームへ向ける。右手を上にしてネギを握る。</p>
+  <div class="grid2">
+    <figure>
+      <svg viewBox="0 0 340 330" role="img" aria-label="右打ちの構えの図" width="340">
+        <rect x="1" y="1" width="338" height="328" rx="12" fill="var(--grass)" stroke="var(--ink)" stroke-width="2"/>
+        <path d="M120 268a70 28 0 1 0 140 0" fill="var(--dirt)" stroke="var(--ink)" stroke-width="2"/>
+        <path d="M230 258h26l5 11h-36z" fill="#fff" stroke="var(--ink)" stroke-width="2"/>
+        <text x="244" y="290" text-anchor="middle" font-size="10" font-weight="800">ホーム</text>
+        <!-- figure: faces right -->
+        <ellipse cx="140" cy="272" rx="26" ry="6" fill="#000" opacity=".15"/>
+        <rect x="118" y="164" width="40" height="76" rx="14" fill="var(--panel)" stroke="var(--ink)" stroke-width="3"/>
+        <circle cx="140" cy="140" r="24" fill="var(--miku)" stroke="var(--ink)" stroke-width="3"/>
+        <path d="M118 140C92 150 88 210 104 232M162 140C190 150 196 210 180 232" fill="none" stroke="var(--miku)" stroke-width="12" stroke-linecap="round"/>
+        <path d="M118 240l-8 32M158 240l8 32" stroke="var(--ink)" stroke-width="7" stroke-linecap="round"/>
+        <!-- negi -->
+        <line x1="176" y1="172" x2="132" y2="74" stroke="var(--ink)" stroke-width="10" stroke-linecap="round"/>
+        <line x1="176" y1="172" x2="154" y2="123" stroke="#F7F7EC" stroke-width="6" stroke-linecap="round"/>
+        <line x1="154" y1="123" x2="132" y2="74" stroke="#6CC04A" stroke-width="6" stroke-linecap="round"/>
+        <circle cx="176" cy="172" r="6" fill="var(--gold)" stroke="var(--ink)" stroke-width="2"/>
+        <text x="186" y="164" font-size="11" font-weight="800">手元(ネギの付け根)</text>
+        <path d="M205 138l32 0" stroke="var(--ink)" stroke-width="2" marker-end="url(#ar)"/>
+        <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--ink)"/></marker></defs>
+        <text x="206" y="130" font-size="11" font-weight="800">胸の向き → ホーム</text>
+        <text x="30" y="60" font-size="11" font-weight="800">構え: ネギは後ろ上</text>
+        <text x="30" y="316" font-size="10" class="t-mute">画像の下端中央 = 足元(足元アンカー)</text>
+      </svg>
+      <figcaption>模式図(構えの約束を示すもので、本番の絵ではない)。</figcaption>
+    </figure>
+    <div>
+      <h3>右打ちの約束</h3>
+      <ul>
+        <li><b>位置</b>: ホームの左(<code>x = 柱の中央 − 柱幅×0.30</code>)。足元は画面高の 76.5%。ネギの付け根(拳)から当たる点まで届く距離にする。</li>
+        <li><b>向き</b>: 胸はホーム側(画面の右)を向く。頭は投手を見る。右の肩・腕が画面の手前に来る。</li>
+        <li><b>握り</b>: 右手が上、左手が下。ネギは<b>拳から出る</b>(付け根=手元のアンカー)。構えでは後ろ上へ。</li>
+        <li><b>数字「01」</b>は左の上腕にあるので、右打ちの手前側(右腕)には<b>描かない</b>。</li>
+        <li><b>ツインテール</b>は振りに遅れてついてくる(一番の見せ場)。</li>
+      </ul>
+      <h3>寸法</h3>
+      <ul>
+        <li>身長 = 画面高の <b>24%</b>(今の 20% から大きくする)。画像は高さ 600px 前後、透過 PNG。</li>
+        <li>拍に合わせて 2px ほど上下に揺れる(<code>bob</code>)。</li>
+      </ul>
+      <h3>顔の約束(見えるときだけ)</h3>
+      <ul>
+        <li>口は顔の幅の 1/8 ほどの細い線。厚い唇を描かない。</li>
+        <li>目は小さめで丸く。怖く見える要素(鋭いまつ毛・歯・濃い輪郭)を入れない。</li>
+      </ul>
+    </div>
+  </div>
+  <h3>スイング(ネギ=バット)— 振っているように見せる</h3>
+  <p>テストプレイで、ネギだけが拳を中心に回り、体が動かず、振り切りが地面を指して「棒を振り回している」ように見えた。原作のプーは、体ごとひねって振る。次の約束で直す。</p>
+  <div class="tablewrap"><table>
+    <tr><th>時刻(押してから)</th><th>ネギ</th><th>体</th></tr>
+    <tr><td class="n">構え</td><td>後ろの肩の上で、斜め後ろ上を指す(画面の左上)。<b>拍で上下に 2px×<code>S</code> 揺れる(構えのときだけ。振っている 0〜520ms は揺れない)</b></td><td>膝を曲げ、胴を前へ傾けた構え(§4b)。ひねり 0</td></tr>
+    <tr><td class="n">0〜40ms</td><td><b>当たりの位置へ</b>。押した瞬間(0ms)は当たりの手前(手元から当たる点への角度 + 0.5 rad)、40ms で当たる点を通る</td><td>ひねり始め(40ms で最大の半分)</td></tr>
+    <tr><td class="n">40〜200ms</td><td>当たりの後もまっすぐ回り続け、<b>前の肩の上へ巻きつく</b>(奥へ向くので、画面では短く見え、200ms で長さの 62%)。<b>地面は指さない</b>(60ms 以降、ネギの先は手元より下へ行かない)</td><td>200ms でひねりの最大: <b>足元を支点に前へ 5° 倒れる</b>(時計回り。画面の右=前)、<b>横に 0.92 倍に縮む</b>(腰と胸が回る)、<b>前へ柱幅の 2.5% 寄る</b>(前の足へ体重を移す)</td></tr>
+    <tr><td class="n">200〜320ms</td><td>振り切ったまま止める(フォロースルー)</td><td>最大のまま</td></tr>
+    <tr><td class="n">320〜520ms</td><td>構えに戻る</td><td>まっすぐ 0 へ戻る(520ms で 0)</td></tr>
+  </table></div>
+  <ul>
+    <li><b>当たる点</b>: ボールは地面のホームではなく、<b>打者の腰の高さ</b>(打者の身長の約 45% の高さ)でホームの上に届く。ネギはこの点を通る。</li>
+    <li><b>軌跡</b>: 振っている 0〜200ms は、ネギの先が通った扇形を、半透明の白い残像として描く(効果。絵ではない)。</li>
+    <li><b>当たったとき</b>: 当たる点に小さな星(はじける光)を出す。空振りは出さない。</li>
+    <li><b>入力から当たりまでを遅らせない</b>: 押した瞬間(0ms)にネギは当たりの近くにあり、振り切りの動きは後から付く(今までどおり)。</li>
+  </ul>
+  <p class="where">実装: <code>drawBatter / negiPose</code>(<code>game.js</code>)。画像は <code>art.json</code> の <code>batter</code>、拳の位置は <code>batterHand</code>。体のひねりは画像の変形(足元を支点に回転・横に縮める)で表す。</p>
+</section>
+
+<section id="meiko">
+  <h2>4 MEIKO(投手)<small>ミク以外・決定</small></h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>見た目</h3>
+      <ul>
+        <li>茶色のショートヘア、赤いノースリーブと赤いミニスカート、茶色のグローブ。</li>
+        <li>身長 = 画面高の <b>14%</b>(今の 8.5% から大きくする)。足元はマウンド(上から 40%)。</li>
+        <li>手前のミクと比べて遠景なので小さいが、顔と赤が見分けられる大きさを下限とする。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>動き</h3>
+      <ul>
+        <li><b>投球の動き</b>(放す時刻を 0 とする): −500ms から反り始め、<b>−350ms で −6°</b>(足元を支点に後ろへ反る)、そのまま放すまで保つ。反るあいだ 3px×<code>S</code> 伸び上がる。<b>0〜80ms で +8° へ倒れ込み</b>、150ms まで保つ。<b>400ms で 0°</b> に戻る。</li>
+        <li><b>球は投手の手元から出る</b>(足元から身長の約 55% の高さ)。地面の影は、マウンドから出る。</li>
+        <li>間奏は投球なし。素振りやあおりの動きにする(任意)。</li>
+      </ul>
+    </div>
+  </div>
+  <p class="where">実装: <code>drawPitcher</code>(<code>game.js</code>)。画像は <code>art.json</code> の <code>pitcher</code>(透過 PNG、高さ 400px 前後)。球の出る高さは <code>drawBalls</code> の <code>y0</code>。</p>
+</section>
+
+<section id="balance">
+  <h2>4b キャラクターのバランス<small>デッサンの基本を測って確かめる</small></h2>
+  <p class="lede">「バランスが悪い」を感覚で直さない。デッサンとキャラクターデザインの基本(頭身・目の高さ・肩幅・膝の位置・重心など)を調べ、<b>測れる検査</b>にした。絵を変えるたびに検査を通す。</p>
+  <div class="tablewrap"><table>
+    <tr><th>検査</th><th>内容</th><th>幅(アニメ調 / ちび調)</th></tr>
+    <tr><td>P1 頭身</td><td>頭頂〜足裏 ÷ 頭の高さ。キャラごとに宣言</td><td>ミク 4.0〜5.2 / MEIKO 3.0〜4.0</td></tr>
+    <tr><td>P2 目の高さ</td><td>頭頂〜あごの何割か。ちびは少し下げる</td><td>0.50〜0.66 / 0.55〜0.72</td></tr>
+    <tr><td>P3 肩幅</td><td>正面: 肩幅 ÷ 頭の幅。横向き: 胴の厚み ÷ 頭の幅</td><td>1.0〜2.0 / 厚み 0.45 以上</td></tr>
+    <tr><td>P4 脚の長さ</td><td>股〜足裏 ÷ 全身</td><td>0.38〜0.50 / 0.30〜0.42</td></tr>
+    <tr><td>P5 膝</td><td>股〜足首の中ほど</td><td>0.40〜0.62</td></tr>
+    <tr><td>P6 腕</td><td>上腕 : 前腕(5:4 前後)、こぶしの大きさ</td><td>0.85〜1.45 / 頭の 0.30〜0.60</td></tr>
+    <tr><td>P7 足</td><td>ブーツの長さ ÷ 頭の高さ</td><td>0.50〜1.05</td></tr>
+    <tr><td>P8 脚の左右</td><td>左右の脚の長さの差</td><td>12% 以内</td></tr>
+    <tr><td>P9 重心</td><td>胴の重心が、両足の外側のあいだに入る(プラムライン)</td><td>10%〜90%</td></tr>
+    <tr><td>P10 髪の量</td><td>ツインテールがシルエットに占める割合</td><td>ミク 0.58 まで</td></tr>
+    <tr><td>P11 目印の整合</td><td>目印が、絵の上の正しい色の上にある(嘘の目印を防ぐ)</td><td>全部</td></tr>
+  </table></div>
+  <ul>
+    <li>キャラごとに「頭身の幅・向き・種類(アニメ/ちび)」を、デザインデータの <code>style</code> に宣言し、位置の目印(<code>landmarks</code>)を書く。</li>
+    <li>資料で食い違う点(手首が股の高さか太ももの中ほどか)は、1点にせず幅で持つ。出典と詳細: <code>docs/character-design-basics.md</code>。</li>
+    <li><b>ポーズも見る</b>: 打者は棒立ちにせず、ひざを曲げ、腰を落とし、胴をわずかに前へ傾ける(構えの安定)。</li>
+  </ul>
+  <p class="where">実装: <code>tools/artgen/proportion_check.py</code>(検査)、<code>art-src/design/*.json</code> の <code>style</code> / <code>landmarks</code>、<code>tools/artgen/test_proportion.py</code>。<code>build_art.py</code> は検査を通らない絵を作らない。</p>
+</section>
+
+<section id="venue">
+  <h2>5 ライブ会場と観客<small>野球場をライブ会場に</small></h2>
+  <p class="lede">舞台は草原の野球場だが、遠景は<b>ライブ会場</b>。スピーカー塔、ステージ、旗、カラフルな客席に、観客を置く。</p>
+  <div class="grid2">
+    <figure>
+      <svg viewBox="0 0 390 150" role="img" aria-label="観客の配置の図" width="390">
+        <rect x="1" y="1" width="388" height="148" rx="12" fill="var(--sky)" stroke="var(--ink)" stroke-width="2"/>
+        <rect x="150" y="26" width="90" height="36" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/><text x="195" y="49" text-anchor="middle" font-size="10" font-weight="800">ビジョン</text>
+        <rect x="8" y="22" width="26" height="60" fill="#8A8277" stroke="var(--ink)" stroke-width="2"/><rect x="356" y="22" width="26" height="60" fill="#8A8277" stroke="var(--ink)" stroke-width="2"/>
+        <g stroke="var(--ink)" stroke-width="2">
+          <rect x="1" y="86" width="150" height="12" fill="#F7C3B8"/><rect x="1" y="98" width="150" height="12" fill="#BFD0E8"/><rect x="1" y="110" width="150" height="12" fill="#FBE59A"/>
+          <rect x="239" y="86" width="150" height="12" fill="#F7C3B8"/><rect x="239" y="98" width="150" height="12" fill="#BFD0E8"/><rect x="239" y="110" width="150" height="12" fill="#FBE59A"/>
+        </g>
+        <g fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5">
+          <circle cx="16" cy="82" r="5"/><circle cx="34" cy="94" r="5"/><circle cx="52" cy="82" r="5"/><circle cx="70" cy="94" r="5"/><circle cx="88" cy="82" r="5"/><circle cx="106" cy="94" r="5"/><circle cx="124" cy="82" r="5"/>
+          <circle cx="266" cy="82" r="5"/><circle cx="284" cy="94" r="5"/><circle cx="302" cy="82" r="5"/><circle cx="320" cy="94" r="5"/><circle cx="338" cy="82" r="5"/><circle cx="356" cy="94" r="5"/>
+        </g>
+        <g stroke="var(--miku)" stroke-width="3" stroke-linecap="round"><line x1="16" y1="76" x2="20" y2="62"/><line x1="52" y1="76" x2="46" y2="62"/><line x1="88" y1="76" x2="94" y2="62"/><line x1="302" y1="76" x2="296" y2="62"/><line x1="338" y1="76" x2="342" y2="62"/></g>
+        <text x="195" y="136" text-anchor="middle" font-size="11" font-weight="800">中央は空ける(届いたことばが入る)</text>
+      </svg>
+      <figcaption>観客は左右の翼に置き、中央のステージ前(背景の絵の幅の 38.5〜61.5%。体の端まで含めて)は空ける。顔のない丸い頭と体だけ(個人を描かない)。</figcaption>
+    </figure>
+    <div>
+      <h3>観客の決めごと</h3>
+      <ul>
+        <li><b>数</b>: 翼ごとに 3〜4 段、1 段あたり 10〜14 人。小さな丸い頭と体、茶の輪郭。顔は描かない。</li>
+        <li><b>色</b>: 服は 6 色(桃・青・黄・ミント(miku 寄り)・白・薄紫)。同じ段の隣どうしで同じ色にしない。</li>
+        <li><b>ペンライト</b>: miku 色の細い棒(2 割ほど金)。<b>拍(findBeat)に合わせて</b>左右に揺れる。連続ホームランで本数が増える(ボルテージ)。観客も拍で小さく弾む(頭の<b>直径</b>の 2 割まで)。</li>
+        <li><b>決定的</b>: 位置・色・揺れの位相は番号から決める(乱数なし)。同じプレイなら同じ絵。</li>
+        <li><b>邪魔をしない</b>: ことばの文字(縁取り)より低いコントラスト。ホームランが届くと、その近くの観客が跳ねる(任意)。</li>
+      </ul>
+    </div>
+  </div>
+  <p class="where">実装: <code>drawBackground</code> のあとに <code>drawCrowd(pos)</code> を追加(<code>game.js</code>)。拍は <code>beatAt(pos).phase</code>。観客はコードで描く(画像にしない)。</p>
+</section>
+
+<section id="carry">
+  <h2>6 打球のワイプ<small>どこまで飛んだかを、別のカメラで</small></h2>
+  <p class="lede">メインの画面は<b>内野</b>(ミクと投手が映る所)。打ったあと、ボールが外野のどこまで飛んだかは、テレビ中継のような<b>ワイプ</b>(画面の一部に出す別のカメラ)で見せる。原作はホームランのあと画面全体を外野のカメラに切り替えて飛距離を出すが、本作は歌が止まらず次のことばがすぐ来るので、内野を隠さないワイプにする。</p>
+  <div class="grid2">
+    <figure>
+      <svg viewBox="0 0 300 200" role="img" aria-label="打球のワイプの図" width="300">
+        <rect x="2" y="2" width="296" height="196" rx="14" fill="var(--sky)" stroke="var(--ink)" stroke-width="4"/>
+        <rect x="6" y="40" width="288" height="26" fill="#E7C9A0"/>
+        <g fill="var(--panel)" stroke="var(--ink)" stroke-width="1.2"><circle cx="30" cy="48" r="4"/><circle cx="50" cy="52" r="4"/><circle cx="70" cy="47" r="4"/><circle cx="230" cy="48" r="4"/><circle cx="250" cy="52" r="4"/><circle cx="270" cy="47" r="4"/></g>
+        <path d="M6 72 Q150 58 294 72" fill="none" stroke="var(--ink)" stroke-width="5"/>
+        <path d="M6 76 Q150 62 294 76 L294 194 L6 194 Z" fill="var(--grass)"/>
+        <text x="40" y="88" font-size="9" class="t-mute">98</text><text x="146" y="82" font-size="9" class="t-mute">120</text><text x="250" y="88" font-size="9" class="t-mute">98</text>
+        <path d="M150 196 Q 175 70 205 52" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 5"/>
+        <circle cx="205" cy="52" r="6" fill="#fff" stroke="var(--ink)" stroke-width="2"/>
+        <ellipse cx="205" cy="70" rx="6" ry="2" fill="#000" opacity=".25"/>
+        <rect x="10" y="8" width="78" height="22" rx="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+        <text x="49" y="23" text-anchor="middle" font-size="11" font-weight="800">だきゅう</text>
+        <text x="150" y="150" text-anchor="middle" font-size="26" font-weight="900" fill="var(--mikuD)" style="fill:var(--mikuD)">132 m</text>
+        <text x="150" y="172" text-anchor="middle" font-size="11" font-weight="700">ライト・スタンドイン</text>
+      </svg>
+      <figcaption>外野のカメラ(ホームの後ろから外野を見る)。フェンスに距離の数字、その奥にスタンドと観客。ボールが影とともに飛び、落ちた所で止まる。</figcaption>
+    </figure>
+    <div>
+      <h3>出し方</h3>
+      <ul>
+        <li><b>いつ</b>: 打った瞬間(ヒット・ホームラン・特大)。空振り・見逃しでは出さない。</li>
+        <li><b>どこに</b>: <b>遊ぶ柱の右端から 1.5% 内側</b>に右端を合わせる(横長の画面でも柱の中)。上端は画面高の 28%、下端は 47% 以内。幅は<b>柱の 34%</b>(ただし 170px×<code>S</code> まで)、高さは幅の 0.75 倍(画面高の 19% まで)。<b>投げる動き(−6°〜+8° に倒れ、3px×<code>S</code> 伸び上がる)の中の投手と 6px 以上離す</b>。球の通り道(柱の中央 ± 球の半径)と入力帯(下 35%)にも重ねない。</li>
+        <li><b>時間</b>(打った瞬間を 0 とする): 0〜0.15 秒で開く(ボールはその間も飛び始めている)。<b>1.2 秒で落ちる</b>(ヒットはそのあと 0.4 秒転がる)。<b>2.55 秒から閉じ始め、2.8 秒で閉じ終わる</b>。次の打球が来たら、<b>新しい打球で 0 から開き直す</b>(前の打球は消える)。</li>
+        <li><b>中身</b>: 左上に「だきゅう」の札。下に飛距離(m、飛ぶあいだ数え上がる)と、落ちたあとに場所(レフト/センター/ライト × 内野・手前・スタンドイン・最上段)。<b>飛距離と場所は、落ちた所で決める</b>(ヒットの転がりは見た目だけで、距離に足さない)。</li>
+        <li><b>ホームラン</b>: フェンスを越えてスタンドに落ち、落ちた所が光り、近くの観客が跳ねる。<b>ヒット</b>: フェンスの手前の芝に落ちて、3〜6m 転がって止まる。</li>
+        <li>左右(レフト/ライト)と距離は、ワイプの中の位置で分かる(横=角度、奥行き=距離)。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>距離のきまり(判定と食い違わない)</h3>
+  <p>ホームランかどうかはタイミングだけで決まる(判定窓は <code>judge.js</code>)。距離は、その結果とフェンスの位置が必ず一致するように決める。</p>
+  <div class="tablewrap"><table>
+    <tr><th>結果</th><th class="n">ずれ</th><th>距離</th><th>場所</th></tr>
+    <tr><td>特大ホームラン</td><td class="n">±45ms 以内</td><td>フェンス + 8 〜 + 43m(ジャストほど遠い)</td><td>スタンド最上段</td></tr>
+    <tr><td>ホームラン</td><td class="n">±90ms 以内</td><td>フェンス + 1 〜 + 8m</td><td>スタンドイン</td></tr>
+    <tr><td>ヒット</td><td class="n">±150ms 以内</td><td>フェンスの 25〜75%(ずれが小さいほど遠い)</td><td>内野(40%未満)/ 手前に落ちた</td></tr>
+    <tr><td>空振り・見逃し</td><td class="n">—</td><td>飛ばない</td><td>—</td></tr>
+  </table></div>
+  <div class="grid2">
+    <div class="card">
+      <h3>球場の寸法(m)</h3>
+      <ul>
+        <li>フェンスまで: ライン際 <b>98</b>、センター <b>120</b>(角度の2乗でなめらかにつなぐ)。</li>
+        <li>打球の角度: 最大 <b>±42°</b>(ファウルラインの内側)。</li>
+        <li>ワイプのフェンスに、距離の数字を出す: 左右のライン際(45°)に 98、センターに 120。目盛りの輪は描かない。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>方向</h3>
+      <ul>
+        <li><b>早い → 左(レフト)</b>、<b>遅い → 右(ライト)</b>、ジャスト → センター。</li>
+        <li>右打ちなので、早い=引っ張り(レフト)、遅い=流し(ライト)と呼ぶ。</li>
+        <li>同じ記録からは同じ距離(小さな揺らぎは球の番号から決める)。</li>
+      </ul>
+    </div>
+  </div>
+  <p class="where">実装: 計算は <code>app/src/carry.js</code>(<code>carry(res, dt, idx)</code> / <code>fence(angle)</code>、純関数でテストあり)。描画は <code>drawWipe(pos)</code>(<code>game.js</code>)。ワイプの中の位置は <code>wipeProject()</code>(<code>carry.js</code>、純関数でテストあり)。結果から毎フレーム求めるので、曲の巻き戻しでも整合する。</p>
+</section>
+
+<section id="craft">
+  <h2>7 手書き風の作り方<small>方針B:プログラムで模写する</small></h2>
+  <p class="lede">元絵を完璧にトレースするのではなく、<b>元と似た形のまま、手で描いたゆらぎを足す</b>。絵は <code>tools/img2vector</code> が作るべた塗りの SVG で、線と面が少しずれる。</p>
+  <div class="grid2">
+    <div class="card">
+      <h3>作り方の流れ</h3>
+      <ol style="margin:.4em 0;padding-left:1.3em">
+        <li><b>元絵をコードで描く</b>: デザインデータ(JSON: 形・色・位置)から <code>tools/artgen</code> が元絵(SVG→高解像度 PNG)を作る。AI は使わない</li>
+        <li>元絵を読み込む(左右反転・赤い印の消去・縦の補正は任意)</li>
+        <li>色をならして減色(18〜24色)、小さな島を消す</li>
+        <li>vtracer で曲線の SVG にする(単色の面だけ)</li>
+        <li><b>手書き風のゆらぎ</b>を足す(うねり+ペンの震え+色ごとの版ずれ)</li>
+        <li><b>形が似ているか確認</b>。足りなければゆらぎを弱めて繰り返す</li>
+        <li>SVG から欲しい大きさの PNG を描き直す</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>ゆらぎの強さ(目安)</h3>
+      <div class="tablewrap" style="border-width:1px;margin:0"><table style="min-width:0">
+        <tr><th>絵</th><th class="n">sketch</th><th class="n">波長</th></tr>
+        <tr><td>ミク・MEIKO</td><td class="n">2〜3</td><td class="n">120</td></tr>
+        <tr><td>球場の背景</td><td class="n">2〜3</td><td class="n">160</td></tr>
+      </table></div>
+      <p style="font-size:13px;color:var(--mute)">単位は元画像の px。<b>画面で 0.5px 前後</b>(線がなめらかで、手で描いた微妙なゆらぎが分かる程度)。<b>ゆらぎが強いと下手な絵(小学生低学年)に見える</b>ので、強くしない。</p>
+    </div>
+  </div>
+  <h3>絵の水準(決定)</h3>
+  <div class="grid2">
+    <div class="card">
+      <h3>目指す水準</h3>
+      <ul>
+        <li><b>高校生が上手に描いたイラスト</b>くらい。線は迷いなくなめらかで、形が整っている。ぐにゃぐにゃの線にしない。</li>
+        <li><b>手書きらしさは控えめ</b>: 線の太さの強弱(光が当たる側は細く、影の側は太く)、色の面のごく小さな版ずれ、ほんの少しのゆらぎ。</li>
+        <li><b>陰影</b>: 髪・服・肌・脚に、べた塗りの影(濃い色の三日月)とハイライトを入れる(アニメ塗り)。グラデーションは使わない。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>再現度の基準(元絵に対して)</h3>
+      <div class="tablewrap" style="border-width:1px;margin:0"><table style="min-width:0">
+        <tr><th>測るもの</th><th class="n">基準</th></tr>
+        <tr><td>見た目の近さ SSIM</td><td class="n">0.90 以上</td></tr>
+        <tr><td>色差 ΔE(平均)</td><td class="n">3.0 以下</td></tr>
+        <tr><td>輪郭一致 F1</td><td class="n">0.92 以上</td></tr>
+        <tr><td>シルエット IoU</td><td class="n">0.98 以上</td></tr>
+      </table></div>
+      <p style="font-size:13px;color:var(--mute)">表示サイズ(長辺 640px)に縮めて測る。<b>満たすまで、色数・平滑化・ゆらぎを変えて作り直す</b>(最大5回。毎回の結果を残す)。作ったら元絵と並べて目で見て、直す。</p>
+    </div>
+  </div>
+  <h3>「似た形」の基準(テストと自動確認で共通)</h3>
+  <div class="tablewrap"><table>
+    <tr><th>測るもの</th><th>意味</th><th class="n">基準</th></tr>
+    <tr><td>輪郭一致(edge F1)</td><td>輪郭線が、3px 以内で元と重なる割合</td><td class="n">0.80 以上</td></tr>
+    <tr><td>シルエット IoU</td><td>透過の絵の不透明部分の重なり</td><td class="n">0.96 以上</td></tr>
+    <tr><td>輪郭のずれ(chamfer)</td><td>元の輪郭から写しの輪郭までの平均距離</td><td class="n">小さいが 0 ではない</td></tr>
+    <tr><td>素の模写との差</td><td>ゆらぎが「手書きらしさ」として出ているか</td><td class="n">素の模写より大きい</td></tr>
+  </table></div>
+  <ul>
+    <li>基準を満たすまで、ゆらぎを 0.7 倍にして最大 6 回繰り返す。同じ種(seed)なら同じ絵。</li>
+    <li>種・強さを変えて繰り返すテスト(<code>test_img2vector.py</code>)で、形が保たれることを毎回確認する。</li>
+  </ul>
+  <div class="rule no"><em>絶対</em><div><b>入力する元絵に、画像生成 AI の出力を使わない。</b>模写しても AI 由来の絵は AI 由来のまま。build 2・3 の素材は元絵が Gemini の生成画像で基準を満たさなかったため、build 4 で、コードで描いた元絵から作った素材に置き換えた(<code>provenance.json</code> は <code>program</code>、検査は OK)。過去のコミット(build 2・3)には旧素材が残るので、応募用には使わない。</div></div>
+  <p class="where">実装: <code>tools/img2vector/img2vector.py</code>(<code>--sketch --sketch-wave --misregister --flip-x --inpaint-red --clear-at --warp-y</code>)。素材は <code>lyric-homerun/art-src/</code>(SVG)と <code>app/assets/</code>(PNG)。</p>
+</section>
+
+<section id="map">
+  <h2>8 実装との対応<small>この設計 → コード</small></h2>
+  <div class="tablewrap"><table>
+    <tr><th>設計</th><th>置き場</th><th>状態</th></tr>
+    <tr><td>色・文字・線(§1)</td><td><code>app/index.html</code> CSS 変数 / <code>game.js</code> の描画</td><td>あり</td></tr>
+    <tr><td>画面の高さ配分(§2)</td><td><code>MOUND_V / PLATE_V / fx()</code></td><td>あり</td></tr>
+    <tr><td>右打ちのミク・手元アンカー(§3)</td><td><code>drawBatter</code> + <code>art.json: batterHand</code></td><td class="n" style="text-align:left">新規</td></tr>
+    <tr><td>ネギの角度(§3)</td><td><code>negiAngle</code></td><td>あり</td></tr>
+    <tr><td>投手の大きさ(§4)</td><td><code>drawPitcher</code> の <code>h</code>、<code>drawBalls</code> の <code>y0</code></td><td class="n" style="text-align:left">変更</td></tr>
+    <tr><td>観客・ペンライト(§5)</td><td><code>drawCrowd(pos)</code></td><td class="n" style="text-align:left">新規</td></tr>
+    <tr><td>飛距離の計算(§6)</td><td><code>app/src/carry.js</code> + <code>test/carry.test.mjs</code></td><td class="n" style="text-align:left">新規</td></tr>
+    <tr><td>打球のワイプ(§6)</td><td><code>drawWipe(pos)</code> + <code>carry.js: wipeProject()</code></td><td class="n" style="text-align:left">新規(旧 飛距離ウィンドウを置き換え)</td></tr>
+    <tr><td>ボール・影・当たる点(§2b)</td><td><code>drawBalls / drawBaseball / contactPoint()</code></td><td class="n" style="text-align:left">変更</td></tr>
+    <tr><td>スイングと体のひねり(§3)</td><td><code>negiPose / drawBatter</code></td><td class="n" style="text-align:left">変更</td></tr>
+    <tr><td>投球の動き(§4)</td><td><code>drawPitcher</code></td><td class="n" style="text-align:left">変更</td></tr>
+    <tr><td>テストプレイ(§11)</td><td><code>lyric-homerun/test/playtest/</code>(ケース・実行の手順・結果)</td><td class="n" style="text-align:left">新規</td></tr>
+    <tr><td>手書き風の模写(§7)</td><td><code>tools/img2vector/</code></td><td>あり</td></tr>
+    <tr><td>元絵をコードで描く(§7)</td><td><code>tools/artgen/</code>(描画)+ <code>lyric-homerun/art-src/design/*.json</code>(デザインデータ)+ <code>build_art.py</code>(一括)</td><td class="n" style="text-align:left">新規</td></tr>
+    <tr><td>素材の差し替え</td><td><code>app/data/art.json</code>(<code>background / batter / pitcher</code>)</td><td>あり</td></tr>
+    <tr><td>ビルド番号</td><td><code>app/index.html: LH_BUILD</code> と <code>game.js: BUILD</code> を同じ値に</td><td>あり</td></tr>
+  </table></div>
+</section>
+
+<section id="open">
+  <h2>9 決めること<small>未決</small></h2>
+  <div class="rule must"><em>決定</em><div><b>元絵はコードで描く(2026-11-22)。</b>背景・ミク(右打ち)・MEIKO を、デザインデータ(JSON)から <code>tools/artgen</code> が描き、<code>tools/img2vector</code> で手書き風にする。AI 由来だった旧3素材は、これで置き換え済み(build 4)。<code>provenance.json</code> はすべて <code>program</code>、検査は OK。</div></div>
+  <div class="rule tbd"><em>最優先</em><div><b>コードで描いた絵の出来。</b>ミクの可愛さが絶対条件(口は極小、たらこ唇にしない、コミカルにしすぎない。後ろ姿なので顔はほぼ見えない)。案をシートで先に見せ、承認を得てから本編に入れる。</div></div>
+  <div class="rule tbd"><em>未決</em><div><b>ミクの右打ちの絵。</b>今の絵は左打ちの構え。左右反転+「01」の消去で右打ちにする案を試す。ネギの握り(拳の位置)が合うかを確かめる。</div></div>
+  <div class="rule tbd"><em>未決</em><div><b>投手 MEIKO の大きさ。</b>14% を初期値にして、実機で見て決める。</div></div>
+  <div class="rule tbd"><em>未決</em><div><b>判定窓と飛行時間。</b>実機(スマホ)の音と入力の遅れを触って決める。数値は仮値(<code>judge.js</code> の <code>WIN</code>、<code>chart.js</code> の <code>DIFFS</code>)。</div></div>
+  <div class="rule tbd"><em>未決</em><div><b>ボルテージと結果の1枚絵。</b>観客のペンライトの増減、スタンドの歌詞と光の景色の保存(PNG)。</div></div>
+</section>
+
+<section id="playtest">
+  <h2>11 テストプレイ<small>ケース → クロスレビュー → 消化</small></h2>
+  <p class="lede">動かして確かめることを、思いつきでなく<b>ケース</b>にしてから行う。ケースはこの設計書の節に1対1で対応させ、別のレビュアーと仕様を突き合わせて(クロスレビュー)、漏れが無くなってから消化する。</p>
+  <ol>
+    <li><b>ケースを書く</b>: <code>lyric-homerun/test/playtest/cases.md</code>。1ケース = 設計の節・前提・手順・期待する結果(見て判定できる形)・証拠(画面の保存名)。</li>
+    <li><b>クロスレビュー</b>: 書いた人と別のレビュアー(独立したサブエージェント)が、この設計書と原作の調査を読み、ケースの漏れ・期待の曖昧さ・設計との食い違いを指摘する。満足するまで繰り返す(記録は <code>review-log.md</code>)。</li>
+    <li><b>消化</b>: <code>?demo=1&amp;debug=1</code> で、ケースの時点で止めて画面を保存し、判定する。結果は <code>results-YYYY-MM-DD.md</code>。不合格は直して、もう一度そのケースを消化する。</li>
+  </ol>
+  <p class="where">流れの定義: <code>ontology/process.yaml</code>(<code>playtest-cross-review</code>)。</p>
+</section>
+
+<section id="log">
+  <h2>10 変更履歴<small>新しいものが上</small></h2>
+  <p class="lede">設計を変えたら、ここに1行足す。コードを直すのは、そのあと。</p>
+  <div class="tablewrap"><table>
+    <tr><th>日付</th><th>変更</th><th>反映</th></tr>
+    <tr><td class="n">2026-11-24</td><td><b>テストプレイの指摘を設計に反映</b>。原作を動画で再確認(打者の後ろの高い視点・内野だけ・ホームランの後は外野カメラで飛距離)。<b>打球はワイプで見せる</b>(§6、旧 飛距離ウィンドウを置き換え)。<b>ボールを野球のボールに</b>(縫い目・影・腰の高さに届く。§2b)。<b>スイングを体ごと</b>(当たる点を通り、前の肩へ巻きつく、残像。§3)。<b>投球の動き</b>(反って倒れ込む。§4)。<b>テストプレイの進め方</b>(§11)。消化で見つかったこと: <b>横長で背景の上下が切れてマウンドとホームがずれる → 背景は高さに合わせて柱の中央、余る左右は反転したスタンドだけ・下は芝のべた塗り</b>(反転した絵を丸ごとつなぐと内野が3つ並ぶ)、観客の体の端が中央の空きにはみ出す → 体の端まで含めて空ける。クロスレビュー3回目の指摘で: <b>ワイプを柱の 34% にし、倒れ込む投手と 6px 以上離す</b>、<b>判定の文字を柱の右・ワイプの下(50%)へ移し、球の通り道にかけない(足りなければ縮める)</b>、観客の弾みは直径の 2 割・中央の空き 38.5〜61.5%・服の 6 色。クロスレビュー2回目と自分のテストプレイの指摘で: ひねりの量と時刻、構えだけ揺れる、ネギの先は 60ms 以降手元より下へ行かない、抜けた球が消える時刻、<b>ワイプを細く(柱の 40%)して投手に重ねない</b>、飛距離と場所は落ちた所で決める、フェンスの数字の位置、判定の文字の位置と大きさ、観客が拍で弾む。クロスレビュー1回目の指摘で、曖昧だった点を決めた: ワイプの時間は打った瞬間から数える・柱の右端に寄せる・ヒットは転がる・目盛りの輪は描かない、投手の動きの時刻、打者の x(柱幅×0.30)、<b>当たる点と拍の輪を入力帯の外に置く</b></td><td>docs/research/pooh-home-run-derby.md, game.js, carry.js, test/playtest/, ontology/process.yaml, build 7</td></tr>
+    <tr><td class="n">2026-11-23</td><td>build 6: バランス検査(P1〜P14)を実装し、現行の絵を測った。ミクは<b>膝 177〜178°・胴の傾き 0°=棒立ち</b>と判明(「バランスが悪い」の正体)、MEIKO は<b>重心が支え足の外・上腕と前腕の比</b>が不合格。直した: ミクは腰を落として<b>膝 164°・胴を 8° 前へ傾け</b>、ももは太く膝で細い先細りの脚、足を大きく。MEIKO は軸足を体の下へ。両方とも全検査に合格。検査の穴(目印が絵の外でも通る)も塞いだ</td><td>tools/artgen/proportion_check.py, test_proportion.py(崩した絵を検出するテスト含む), design/*.json(style・landmarks), build_art.py(検査に通らないと作らない), LH_BUILD/BUILD=6</td></tr>
+    <tr><td class="n">2026-11-23</td><td><b>キャラクターのバランスの基準を追加(§4b)</b>。デッサンとデザインの基本(頭身・目の高さ・肩幅・膝・重心など)を調べ、測れる検査(P1〜P11)にした。ミクの構えを、ひざを曲げて腰を落とす姿勢に直す方針。検査を通らない絵は作らない</td><td>docs/character-design-basics.md, tools/artgen/proportion_check.py, design/*.json(style・landmarks), test_proportion.py</td></tr>
+    <tr><td class="n">2026-11-22</td><td>build 5: 水準を上げた素材を本編に導入。陰影(アニメ塗り)・髪の筋・線の強弱を足し、ゆらぎは 2.5〜3px(画面で 0.5px 前後)に。3枚とも再現度の基準を1回目で満たした(SSIM 0.904〜0.940、ΔE 1.7〜2.2、輪郭一致 0.95〜0.995、IoU 0.987)。元絵と並べて目で見て、ほほの赤み・口の色(色数不足で肌色に寄った)、MEIKO のあご下の髪、ミクの胴の脇の白い隙間を直した</td><td>app/assets/*.png, art-src/*.svg・*.attempts.json, art.json(batterHand [0.758,0.244]), LH_BUILD/BUILD=5</td></tr>
+    <tr><td class="n">2026-11-22</td><td><b>絵の水準を決定</b>: 手書き感が強すぎて下手(小学生低学年)に見えたため、<b>高校生が上手に描いた水準</b>へ。ゆらぎは 2〜3(画面で 0.5px 前後)、線の太さの強弱と陰影(アニメ塗り)を足し、再現度の基準(SSIM 0.90・ΔE 3.0・輪郭 F1 0.92・IoU 0.98)を満たすまで作り直す</td><td>tools/artgen(陰影・線の強弱)、tools/img2vector(再現度の測定)、build_art.py(繰り返し)、art-src/design/*.json(陰影の追加)、build 5</td></tr>
+    <tr><td class="n">2026-11-22</td><td>コードで描いた背景・ミク(右打ち)・MEIKO を本編に導入(build 4)。素材の出どころはすべて <code>program</code>、検査は OK。AI 由来の旧素材は置き換え済み</td><td>app/assets/*.png, art-src/*.svg, art-src/design/*.json, art.json(batterHand), provenance.json, LH_BUILD/BUILD=4</td></tr>
+    <tr><td class="n">2026-11-22</td><td>元絵はコードで描くと決定。<code>tools/artgen</code>(デザインデータ→元絵)を作り、背景・ミク(右打ち)・MEIKO を AI を使わずに作り直す。流れの先頭に「元絵をコードで描く」を追加</td><td>tools/artgen, art-src/design/*.json, build_art.py, art-src/provenance.json</td></tr>
+    <tr><td class="n">2026-11-22</td><td>進め方の約束を追加(変更依頼は先にこの設計書へ)。画像は<b>すべてプログラムで作り、AI 生成画像は元絵にも使わない</b>を絶対の約束に。現行の3素材を「置き換え待ち」と明記。最優先の決めごとに追加</td><td>CLAUDE.md / lyric-homerun/README.md / docs/ai-art-policy.md / art-src/provenance.json / tools/check_art_provenance.py</td></tr>
+    <tr><td class="n">2026-11-22</td><td>初版: 色と文字、画面の高さ配分、右打ちのミク、MEIKO を大きく、観客、飛距離ウィンドウ、手書き風の作り方、実装との対応表</td><td>app/src/game.js, app/src/carry.js, tools/img2vector, app/data/art.json(build 3)</td></tr>
+  </table></div>
+</section>
+</main>
+</div>

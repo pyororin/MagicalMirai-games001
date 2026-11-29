@@ -61,3 +61,43 @@ export function carry(res, dt, idx = 0) {
     place,
   };
 }
+
+// ---------------------------------------------------------------- 打球のワイプ(外野のカメラ)
+// ホームの後ろの高い所から外野を見るカメラ。地面の点 (x, y)[m] と高さ z[m] を、ワイプの中の位置 (u, v)(0〜1)にする。
+// u: 左右(0.5 がセンター)、v: 上下(上が 0)。遠いほど地平線(HORIZON)に近づき、小さく見える(s)。
+export const WIPE = { HORIZON: 0.2, BACK: 60, CAM_H: 26, GAIN: 2.0, SIDE: 0.86 };
+
+export function wipeProject(x, y, z = 0) {
+  const d = y + WIPE.BACK;
+  return {
+    u: 0.5 + (WIPE.SIDE * x) / d,
+    v: WIPE.HORIZON + (WIPE.GAIN * (WIPE.CAM_H - z)) / d,
+    s: WIPE.BACK / d,
+  };
+}
+
+/** ワイプの時間割(ms)。開く → 飛ぶ → 落ちた所で止める → 閉じる。設計 §6 */
+export const WIPE_T = { open: 150, fly: 1200, roll: 400, closeAt: 2550, end: 2800 };
+const ROLL_M = 4.5; // ヒットが落ちてから転がる距離(m。設計: 3〜6m)
+
+/**
+ * 打ってから age ms の、ワイプの中のボール。c = carry() の結果。
+ * 時刻は打った瞬間を 0 とする(設計 §6)。ヒットは落ちたあと WIPE_T.roll ms のあいだ転がる(ROLL_M)。
+ * @returns {{t:number, x:number, y:number, z:number, landed:boolean, rolled:boolean, open:number}}
+ */
+export function wipeFlight(c, age) {
+  const t = Math.max(0, Math.min(1, age / WIPE_T.fly));
+  let k = t + 0.35 * t * (1 - t); // 地面の上の進み具合。はじめ速く、落ちる前に少しゆるむ(k(1) = 1)
+  let rolled = false;
+  if (!c.homerun && age > WIPE_T.fly) {
+    const q = Math.min(1, (age - WIPE_T.fly) / WIPE_T.roll);
+    k = 1 + (ROLL_M / c.dist) * (1 - (1 - q) * (1 - q));
+    rolled = q >= 1;
+  }
+  const apex = c.dist * (c.homerun ? 0.2 : 0.14); // 頂点の高さ(m)。ワイプの枠から出ない高さ
+  const z = 4 * apex * t * (1 - t);
+  let open = 1;
+  if (age < WIPE_T.open) open = age / WIPE_T.open;
+  else if (age > WIPE_T.closeAt) open = Math.max(0, 1 - (age - WIPE_T.closeAt) / (WIPE_T.end - WIPE_T.closeAt));
+  return { t, x: c.x * k, y: c.y * k, z, landed: t >= 1, rolled, open: age > WIPE_T.end || age < 0 ? 0 : open };
+}

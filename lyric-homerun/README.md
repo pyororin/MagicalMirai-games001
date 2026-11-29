@@ -6,7 +6,7 @@
 - **基本設計(UI・キャラクター): [デザイン基本設計 Artifact](https://claude.ai/artifact/96kYsyYV2rF8xb4UFMaDa5)** — 変更依頼は、**先にここへ反映してから**コードを直す
 - 設計: [docs/DESIGN.md](docs/DESIGN.md)(ゲームの仕組み)
 - 全企画共通の大方針: [../docs/PRINCIPLES.md](../docs/PRINCIPLES.md)
-- 状態: **MVP**(build 6)。ストレートのみ・タイミング判定のみ。絵はすべてコードで描いた(`tools/artgen` → `tools/img2vector`、AI 不使用)。飛距離ウィンドウと観客あり
+- 状態: **MVP**(build 7)。ストレートのみ・タイミング判定のみ。絵はすべてコードで描いた(`tools/artgen` → `tools/img2vector`、AI 不使用)。飛距離ウィンドウと観客あり
 
 ## 進め方(必ず守る)
 
@@ -45,3 +45,17 @@ node が無い環境では、`cd lyric-homerun && python -m http.server 8001` �
 | ビルド番号、通信失敗の診断、クレジット | TextAlive App 利用規約の表示(原文確認後) |
 
 絵の差し替えは `app/assets/README.md`。
+
+## テストプレイ(ケース → クロスレビュー → 消化)
+
+流れは `ontology/process.yaml`(`playtest-cases` / `playtest-cross-review` / `playtest-execution`)。
+
+- ケース: `test/playtest/cases.md`(設計書の節に1対1で対応)。レビューの記録: `test/playtest/review-log.md`。結果: `test/playtest/results-YYYY-MM-DD.md`。
+- 動かし方:
+  ```bash
+  cd lyric-homerun && python -m http.server 8001          # http://localhost:8001/app/?demo=1&debug=1
+  python lyric-homerun/tools/playtest-recv.py              # 画面の保存先 test/playtest/shots/(git に入れない)
+  ```
+  ページのコンソールで `const R = await import('/test/playtest/runner.js'); console.table(await R.run())`。
+  目視のケースの画面は `await R.shots()`、重さ(F4)は `await R.perf()`。
+- `?debug=1` のときだけ `window.__LH.api`(描画と同じ式で位置・姿勢を返す、時刻を止める、層を隠す、画面を保存する)。
